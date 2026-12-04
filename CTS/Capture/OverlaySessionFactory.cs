@@ -74,6 +74,7 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory
                     session.Publish,
                     capture.Pointer);
                 session.Attach(window);
+                OverlayFramePaceProbe.StartOnCurrentThread(_log);
                 window.Show();
                 using var registration = cancellationToken.Register(
                     () => session.Publish(new CancelSession()));
