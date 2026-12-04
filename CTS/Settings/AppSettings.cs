@@ -23,6 +23,8 @@ public sealed record AppSettings
 
     public bool ScanQrCodes { get; init; } = true;
 
+    public bool CloudTextRecognition { get; init; }
+
     public bool OverlayZoom { get; init; } = true;
 
     public bool OverlayPen { get; init; } = true;

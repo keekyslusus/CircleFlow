@@ -56,7 +56,8 @@ public static class CompositionRoot
         Func<BitmapSource, CancellationToken, IReadOnlyList<QrCodes.QrCodeMatch>>? ScanQrCodes = null,
         Action<UiSound>? PlaySound = null,
         PinterestSimulation? PinterestSimulation = null,
-        Func<ModifierKeys>? Modifiers = null);
+        Func<ModifierKeys>? Modifiers = null,
+        IOcrRecognizer? CloudOcrRecognizer = null);
 
     // The one place that decides which providers answer inside the overlay instead of in a browser.
     internal static IReadOnlyDictionary<string, Func<OverlayWidgetContext, IOverlayWidgetVisual>> CreateWidgetVisuals(
@@ -414,11 +415,17 @@ public static class CompositionRoot
             new HttpClient(pinterestSimulation.CreateHandler(new HttpClientHandler())) { Timeout = Timeout.InfiniteTimeSpan }));
         var widgetVisuals = CreateWidgetVisuals(images, video => new TraceVideoPreview(video,
             () => environments.CreateAsync(paths.TraceVideoProfileDirectory), log), new EmojiText(paths.EmojiArchivePath));
+        var windowsOcr = new WindowsOcrRecognizer();
+        var lensOcrHttpClient = rollback.Own(new HttpClient(new SocketsHttpHandler
+        { UseCookies = false, AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All })
+        {
+            Timeout = Timeout.InfiniteTimeSpan,
+        });
         var overlayControllerDependencies = new OverlayControllerDependencies(
             Win32Clipboard.SetText,
             OverlayVisualResources.AnimationsEnabled,
             PointerPosition: null,
-            new WindowsOcrRecognizer(),
+            windowsOcr,
             TextHitToleranceDips: 3,
             () => settings.Snapshot.ImageTranslationPrivacyConsentAccepted,
             () => settings.SetTranslationConsent(true).ThrowIfFailed(strings.StorageSaveFailed),
@@ -433,7 +440,9 @@ public static class CompositionRoot
             new SelectionHintRotation().Next,
             QrCodes.QrCodeScanner.Scan,
             sounds.Play,
-            pinterestSimulation);
+            pinterestSimulation,
+            CloudOcrRecognizer: new FallbackOcrRecognizer(
+                new GoogleLensOcrRecognizer(lensOcrHttpClient, log), windowsOcr));
         var overlayControllerFactory = new OverlayControllerFactory(
             context => CreateOverlayControllers(context, overlayControllerDependencies));
         var overlayWindowFactory = new OverlayWindowFactory(overlayControllerFactory);
@@ -654,7 +663,9 @@ public static class CompositionRoot
             var ocr = Track(new OcrOverlayController(
                 frameSource,
                 context.CoordinateRoot.Dispatcher,
-                dependencies.OcrRecognizer,
+                context.CloudTextRecognition && dependencies.CloudOcrRecognizer is { } cloudOcr
+                    ? cloudOcr
+                    : dependencies.OcrRecognizer,
                 context.OcrLanguageTag,
                 outcome => imageText?.OnCompleted(outcome),
                 dependencies.Log,
@@ -719,7 +730,8 @@ public static class CompositionRoot
                     actionTray.Restore();
                     qrCodes.SetSuppressed(false);
                 },
-                changeTrayLayout: ChangeTrayLayout));
+                changeTrayLayout: ChangeTrayLayout,
+                languageIndependent: context.CloudTextRecognition && dependencies.CloudOcrRecognizer is not null));
             var translation = Track(new ScreenTranslationOverlayController(
                 context.Visual.TranslationAction,
                 activityPresenter,

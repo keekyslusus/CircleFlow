@@ -229,6 +229,8 @@
     <system:String x:Key="app_settings_ocr_language_sub">Used to extract text from screen</system:String>
     <system:String x:Key="app_settings_ocr_language_none">No recognition languages are installed in Windows</system:String>
     <system:String x:Key="app_settings_match_keyboard">Keyboard layout</system:String>
+    <system:String x:Key="app_settings_cloud_text_recognition">Recognize text with Google Lens</system:String>
+    <system:String x:Key="app_settings_cloud_text_recognition_sub">Reads any language and small text more accurately. Google receives the full captured screen</system:String>
     <system:String x:Key="app_settings_add_ocr_languages">Add recognition languages in Windows Settings</system:String>
     <system:String x:Key="app_settings_target_language">Translate to</system:String>
     <system:String x:Key="app_settings_target_language_sub">Language Google translates the captured screen into</system:String>

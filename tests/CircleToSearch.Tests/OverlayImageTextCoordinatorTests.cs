@@ -146,6 +146,60 @@ public sealed class OverlayImageTextCoordinatorTests
     }
 
     [Fact]
+    public void Language_independent_recognition_ignores_missing_ocr_languages_and_layout_switches()
+    {
+        Assert.Null(RunOnSta(() =>
+        {
+            var source = Source(100, 40);
+            var visual = OverlayVisualFactory.CreateRoot(
+                source, new Size(100, 40), 0, false, TestUiStrings.English);
+            var lasso = new SelectionOverlayController(
+                visual.Selection, visual.Root, new GdiRectangle(0, 0, 100, 40), 1, 0, 12,
+                false, () => true, (_, _) => true, () => { }, _ => { }, () => { }, () => { },
+                subscribeInput: false);
+            var text = new TextSelectionOverlayController(
+                visual.TextSelection, visual.Root, visual.Selection.InputSurface,
+                new OverlayCoordinateMapper(1, false, new GdiSize(100, 40)),
+                new OcrTextHitTester(),
+                new ClipboardCopyService(_ => { }, _ => { }, TestUiStrings.English),
+                () => "google-lens", _ => { }, TestUiStrings.English, false);
+            var pointer = new PointerGestureRouter(
+                visual.Selection, visual.Root, lasso, text,
+                () => true, (_, _) => true, _ => new Point(20, 20));
+            var recognizer = new GestureObservingRecognizer(() => pointer.ActiveGesture);
+            var ocr = new OcrOverlayController(source, visual.Root.Dispatcher, recognizer, null, _ => { });
+            var scheduled = new List<Action>();
+            try
+            {
+                using var coordinator = new OverlayImageTextCoordinator(
+                    pointer, text, ocr, null, TestUiStrings.English, "ja-JP",
+                    source, new OcrLanguageCatalog([new("en-US", "English"), new("ru-RU", "Russian")]),
+                    scheduleDelay: (_, callback) => scheduled.Add(callback),
+                    languageIndependent: true);
+                coordinator.Start();
+                Assert.Equal([null], recognizer.Languages);
+
+                coordinator.OnInputLanguageChanged("ru-RU");
+                coordinator.OnInputLanguageChanged("en-US");
+                Assert.Empty(scheduled);
+                Assert.Equal([null], recognizer.Languages);
+            }
+            finally
+            {
+                ocr.Dispose();
+                pointer.Dispose();
+                text.Dispose();
+                lasso.Dispose();
+                visual.TranslationAction.LoadingIndicator.Dispose();
+                visual.Music.LoadingIndicator.Dispose();
+                visual.Music.Waveform.Dispose();
+                visual.Bottom.LayoutTransitions.Dispose();
+                visual.Effects.SceneRipples.Dispose();
+            }
+        }));
+    }
+
+    [Fact]
     public void Image_change_cancels_active_gesture_before_restarting_ocr()
     {
         var failure = RunOnSta(() =>

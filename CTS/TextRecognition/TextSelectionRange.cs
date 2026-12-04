@@ -28,7 +28,7 @@ public sealed record TextSelectionRange
         var text = string.Join(Environment.NewLine, selected
             .GroupBy(word => word.LineId)
             .OrderBy(group => lineOrder.GetValueOrDefault(group.Key, int.MaxValue))
-            .Select(group => string.Join(' ', group.OrderBy(word => word.ReadingOrder).Select(word => word.Text))));
+            .Select(OcrWord.Join));
         var bounds = selected.Select(word => word.BoundsPx).Aggregate(Rectangle.Union);
         return new TextSelectionRange(selected, bounds, text);
     }

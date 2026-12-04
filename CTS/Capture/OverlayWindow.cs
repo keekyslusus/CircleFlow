@@ -107,7 +107,8 @@ public sealed class OverlayWindow : Window
         SelectionToolbarAction hiddenToolbarActions = SelectionToolbarAction.None,
         bool scanQrCodes = false,
         bool zoom = false,
-        bool pen = false)
+        bool pen = false,
+        bool cloudTextRecognition = false)
     {
         _frame = frame;
         _exitFade = exitFade;
@@ -178,7 +179,8 @@ public sealed class OverlayWindow : Window
                 hiddenToolbarActions,
                 scanQrCodes,
                 zoom,
-                pen));
+                pen,
+                cloudTextRecognition));
         }
         catch
         {
@@ -252,7 +254,8 @@ public sealed class OverlayWindow : Window
             options.SessionOptions.HiddenToolbarActions,
             options.SessionOptions.ScanQrCodes,
             options.SessionOptions.Zoom,
-            options.SessionOptions.Pen)
+            options.SessionOptions.Pen,
+            options.SessionOptions.CloudTextRecognition)
     {
     }
 

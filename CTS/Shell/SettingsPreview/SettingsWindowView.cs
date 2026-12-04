@@ -131,6 +131,9 @@ internal sealed class SettingsWindowView
         var scanQrCodes = Element<CheckBox>("ScanQrCodes");
         scanQrCodes.Checked += OnScanQrCodesChanged;
         scanQrCodes.Unchecked += OnScanQrCodesChanged;
+        var cloudTextRecognition = Element<CheckBox>("CloudTextRecognition");
+        cloudTextRecognition.Checked += OnCloudTextRecognitionChanged;
+        cloudTextRecognition.Unchecked += OnCloudTextRecognitionChanged;
         var ignoreFullscreen = Element<CheckBox>("IgnoreFullscreen");
         ignoreFullscreen.Checked += OnIgnoreFullscreenChanged;
         ignoreFullscreen.Unchecked += OnIgnoreFullscreenChanged;
@@ -418,6 +421,7 @@ internal sealed class SettingsWindowView
             Element<CheckBox>("OverlayPen").IsChecked = _model.OverlayPen;
             Element<CheckBox>("UiSounds").IsChecked = _model.UiSounds;
             Element<CheckBox>("ScanQrCodes").IsChecked = _model.ScanQrCodes;
+            Element<CheckBox>("CloudTextRecognition").IsChecked = _model.CloudTextRecognition;
             Element<CheckBox>("Launch").IsChecked = _model.LaunchAtStartup;
             var cleanup = Element<ComboBox>("Cleanup");
             cleanup.SelectedItem = cleanup.Items.OfType<ComboBoxItem>()
@@ -587,6 +591,14 @@ internal sealed class SettingsWindowView
     {
         if (_loadingSettings) return;
         if (_model.SelectScanQrCodes(Element<CheckBox>("ScanQrCodes").IsChecked == true)) return;
+        LoadSettings();
+        ShowStatus(_strings.StorageSaveFailed);
+    }
+
+    private void OnCloudTextRecognitionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings) return;
+        if (_model.SelectCloudTextRecognition(Element<CheckBox>("CloudTextRecognition").IsChecked == true)) return;
         LoadSettings();
         ShowStatus(_strings.StorageSaveFailed);
     }
