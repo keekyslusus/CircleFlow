@@ -78,6 +78,11 @@ Download [`CircleFlow-win-Setup`](https://github.com/keekyslusus/CircleFlow/rele
 - [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download) for the built-in browser. Recent versions of Windows 10/11 already include it.
 
 
+## Privacy
+
+CircleFlow has no telemetry or developer servers. Data is sent directly to the third-party service you choose, only when you trigger a feature. See [`PRIVACY.md`](./PRIVACY.md) for the full breakdown of what is sent where and what is stored locally.
+
+
 ## License
 
 GPL-3.0-or-later. See [`LICENSE`](./LICENSE), [`THIRD PARTY NOTICES`](./THIRD_PARTY_NOTICES.txt), and [`THIRD PARTY LICENSES`](./THIRD_PARTY_LICENSES).
