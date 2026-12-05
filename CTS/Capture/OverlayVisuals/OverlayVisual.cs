@@ -40,6 +40,7 @@ public sealed record ImageSelectionVisual(
 
 public sealed record SelectionOverlayVisual(
     Image Screenshot,
+    Canvas TranslatedLayer,
     Path Dim,
     Path DimRect,
     Path Sheen,

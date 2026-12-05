@@ -29,6 +29,7 @@ internal sealed class OverlayImageTextCoordinator : IDisposable
     private readonly Action<TimeSpan, Action>? _scheduleDelay;
     private readonly Action? _restoreActionTray;
     private readonly Action<Action> _changeTrayLayout;
+    private readonly bool _languageIndependent;
     private BitmapSource? _image;
     private string? _inputTag;
     private string? _effectiveTag;
@@ -52,7 +53,7 @@ internal sealed class OverlayImageTextCoordinator : IDisposable
         ToastOverlayController? toast = null, OverlayActivityPresenter? activityPresenter = null,
         OverlayEffectsVisual? effects = null, FrameworkElement? root = null, bool lightTheme = false,
         Func<DateTime>? now = null, Action<TimeSpan, Action>? scheduleDelay = null,
-        Action? restoreActionTray = null, Action<Action>? changeTrayLayout = null)
+        Action? restoreActionTray = null, Action<Action>? changeTrayLayout = null, bool languageIndependent = false)
     {
         _pointer = pointer;
         _textSelection = textSelection;
@@ -71,6 +72,7 @@ internal sealed class OverlayImageTextCoordinator : IDisposable
         _scheduleDelay = scheduleDelay;
         _restoreActionTray = restoreActionTray;
         _changeTrayLayout = changeTrayLayout ?? (change => change());
+        _languageIndependent = languageIndependent;
         _effectiveTag = Resolve(initialInputTag);
         _requestedTag = initialInputTag;
         _timer = new DispatcherTimer(DispatcherPriority.Normal, root?.Dispatcher ?? Dispatcher.CurrentDispatcher);
@@ -80,7 +82,7 @@ internal sealed class OverlayImageTextCoordinator : IDisposable
     internal void Start()
     {
         if (_disposed || _image is null) return;
-        if (_effectiveTag is null) { ShowUnavailable(); return; }
+        if (!CanRecognize) { ShowUnavailable(); return; }
         _runningRevision = _revision;
         _ocr.Restart(_image, _effectiveTag);
     }
@@ -119,6 +121,12 @@ internal sealed class OverlayImageTextCoordinator : IDisposable
             _hasDeferredTag = true;
             return;
         }
+        // The recognizer detects the language itself, so a layout switch does not change the recognized text.
+        if (_languageIndependent)
+        {
+            _inputTag = tag;
+            return;
+        }
         var effective = Resolve(tag);
         if (string.Equals(_effectiveTag, effective, StringComparison.OrdinalIgnoreCase) &&
             (effective is not null || string.Equals(_requestedTag, tag, StringComparison.OrdinalIgnoreCase)))
@@ -151,7 +159,7 @@ internal sealed class OverlayImageTextCoordinator : IDisposable
             _changeTrayLayout(() =>
                 prompt.Text = language is null ? _strings.SelectionPrompt : _strings.TranslatedTextPrompt);
         if (!_available) return;
-        if (_effectiveTag is null) ShowUnavailable();
+        if (!CanRecognize) ShowUnavailable();
         else
         {
             _runningRevision = _revision;
@@ -165,7 +173,7 @@ internal sealed class OverlayImageTextCoordinator : IDisposable
         _available = available;
         Invalidate();
         if (!available) return;
-        if (_effectiveTag is null) { ShowUnavailable(); return; }
+        if (!CanRecognize) { ShowUnavailable(); return; }
         if (_switchFeedback)
         {
             ShowLanguageFeedback();
@@ -212,7 +220,7 @@ internal sealed class OverlayImageTextCoordinator : IDisposable
 
     private void Schedule()
     {
-        if (_image is null || _effectiveTag is null) return;
+        if (_image is null || !CanRecognize) return;
         var remaining = _dueAt - _now();
         if (remaining <= TimeSpan.Zero) { RunPending(); return; }
         if (_scheduleDelay is not null)
@@ -236,7 +244,7 @@ internal sealed class OverlayImageTextCoordinator : IDisposable
 
     private void RunPending()
     {
-        if (_disposed || !_available || _image is null || _effectiveTag is null) return;
+        if (_disposed || !_available || _image is null || !CanRecognize) return;
         _runningRevision = _revision;
         if (_switchFeedback && _activityPresenter is not null)
             _activity = _activityPresenter.ShowLoading(_strings.OcrProcessing,
@@ -301,6 +309,8 @@ internal sealed class OverlayImageTextCoordinator : IDisposable
         _toast?.ShowOrUpdate("ocr-language", new ToastNotification(
             _strings.OcrLanguageChanged(DisplayName(_effectiveTag)), ToastTone.Neutral));
     }
+
+    private bool CanRecognize => _languageIndependent || _effectiveTag is not null;
 
     private string? Resolve(string? tag) => _catalog is null ? tag : _catalog.Resolve(tag)?.Tag;
 

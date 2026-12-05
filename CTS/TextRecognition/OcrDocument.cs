@@ -42,13 +42,15 @@ public sealed record OcrLine
     public int Order { get; }
     public Rectangle BoundsPx { get; }
     public IReadOnlyList<OcrWord> Words { get; }
-    public string Text => string.Join(' ', Words.OrderBy(word => word.ReadingOrder).Select(word => word.Text));
+    public string Text => OcrWord.Join(Words);
 }
 
 public sealed record OcrWord
 {
-    public OcrWord(int id, int lineId, int readingOrder, string text, Rectangle boundsPx)
+    // Separator is the text that follows the word on its line; scripts such as Japanese have none.
+    public OcrWord(int id, int lineId, int readingOrder, string text, Rectangle boundsPx, string separator = " ")
     {
+        ArgumentNullException.ThrowIfNull(separator);
         if (id < 0) throw new ArgumentOutOfRangeException(nameof(id));
         if (lineId < 0) throw new ArgumentOutOfRangeException(nameof(lineId));
         if (readingOrder < 0) throw new ArgumentOutOfRangeException(nameof(readingOrder));
@@ -59,6 +61,7 @@ public sealed record OcrWord
         ReadingOrder = readingOrder;
         Text = text;
         BoundsPx = boundsPx;
+        Separator = separator;
     }
 
     public int Id { get; }
@@ -66,4 +69,17 @@ public sealed record OcrWord
     public int ReadingOrder { get; }
     public string Text { get; }
     public Rectangle BoundsPx { get; }
+    public string Separator { get; }
+
+    internal static string Join(IEnumerable<OcrWord> words)
+    {
+        var ordered = words.OrderBy(word => word.ReadingOrder).ToArray();
+        var text = new System.Text.StringBuilder();
+        for (var index = 0; index < ordered.Length; index++)
+        {
+            text.Append(ordered[index].Text);
+            if (index < ordered.Length - 1) text.Append(ordered[index].Separator);
+        }
+        return text.ToString();
+    }
 }

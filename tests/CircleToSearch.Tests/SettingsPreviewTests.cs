@@ -866,7 +866,7 @@ public sealed class SettingsPreviewTests
 
             Assert.True(Wheel(scroll, -120).Handled);
             time.Advance(50);
-            Find<RadioButton>(window, "Nav_text").IsChecked = true;
+            Find<RadioButton>(window, "Nav_hotkeys").IsChecked = true;
             CompletePageTransition(window, time);
             Assert.Equal(0, translation.Y);
             Assert.False(Wheel(scroll, 120).Handled);
@@ -958,7 +958,7 @@ public sealed class SettingsPreviewTests
             var background = PluginPalette.Settings(light).Sidebar;
             Assert.Equal(new[] { background.B, background.G, background.R, background.A }, pixel);
 
-            Find<RadioButton>(window, "Nav_text").IsChecked = true;
+            Find<RadioButton>(window, "Nav_hotkeys").IsChecked = true;
             CompletePageTransition(window, time);
             Assert.Equal(0, scroll.ScrollableHeight);
             Assert.False(bar.IsHitTestVisible);
@@ -1169,6 +1169,7 @@ public sealed class SettingsPreviewTests
             OverlayZoom = false,
             OverlayPen = false,
             ScanQrCodes = false,
+            CloudTextRecognition = true,
             BrowserDataCleanupDays = 0,
             HotkeyGesture = "Ctrl+Shift+K",
             SaveMusicHistory = false,
@@ -1215,6 +1216,8 @@ public sealed class SettingsPreviewTests
             Assert.True(Find<CheckBox>(window, "OverlayPen").IsChecked);
             Assert.True(harness.Settings.Snapshot.ScanQrCodes);
             Assert.True(Find<CheckBox>(window, "ScanQrCodes").IsChecked);
+            Assert.False(harness.Settings.Snapshot.CloudTextRecognition);
+            Assert.False(Find<CheckBox>(window, "CloudTextRecognition").IsChecked);
             Assert.Equal(28, harness.Settings.Snapshot.BrowserDataCleanupDays);
             Assert.Equal(0, Find<ComboBox>(window, "Cleanup").SelectedIndex);
             Assert.Equal(0, Find<ComboBox>(window, "OcrLanguage").SelectedIndex);
@@ -1423,6 +1426,50 @@ public sealed class SettingsPreviewTests
             Activate(window);
             Assert.True(scan.IsChecked);
             Assert.Empty(harness.Notifier.Errors);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void Cloud_text_recognition_is_off_by_default_and_turning_it_on_reaches_the_overlay_options() => OnSta(time =>
+    {
+        var harness = new TestSettingsWindow();
+        var window = harness.CreateView().Window;
+        try
+        {
+            window.Show();
+            Find<RadioButton>(window, "Nav_text").IsChecked = true;
+            time.Advance(400);
+            var cloud = Find<CheckBox>(window, "CloudTextRecognition");
+            var ocrLanguageRow = Find<FrameworkElement>(window, "OcrLanguageRow");
+            Assert.False(cloud.IsChecked);
+            Assert.Equal(Visibility.Visible, ocrLanguageRow.Visibility);
+            cloud.IsChecked = true;
+            time.Advance(400);
+            Assert.True(harness.Settings.Snapshot.CloudTextRecognition);
+            Assert.Equal(Visibility.Collapsed, ocrLanguageRow.Visibility);
+            Assert.True(SearchSessionOptions.From(harness.Settings.Snapshot,
+                new CircleToSearch.TextRecognition.OcrLanguageCatalog([]),
+                System.Globalization.CultureInfo.InvariantCulture).CloudTextRecognition);
+
+            harness.Settings.SetCloudTextRecognition(false).ThrowIfFailed("test update failed");
+            Activate(window);
+            time.Advance(400);
+            Assert.False(cloud.IsChecked);
+            Assert.Equal(Visibility.Visible, ocrLanguageRow.Visibility);
+            Assert.Empty(harness.Notifier.Errors);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void Ocr_language_row_starts_collapsed_when_cloud_text_recognition_is_enabled() => OnSta(_ =>
+    {
+        var window = new TestSettingsWindow(TestSettings.Create(new AppSettings { CloudTextRecognition = true }))
+            .CreateView().Window;
+        try
+        {
+            Assert.Equal(Visibility.Collapsed, Find<FrameworkElement>(window, "OcrLanguageRow").Visibility);
         }
         finally { window.Close(); }
     });

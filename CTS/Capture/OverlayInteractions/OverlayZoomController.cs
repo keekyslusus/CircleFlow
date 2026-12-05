@@ -54,6 +54,7 @@ internal sealed class OverlayZoomController : IDisposable
         _layers =
         [
             new SceneLayer(selection.Screenshot),
+            new SceneLayer(selection.TranslatedLayer),
             new SceneLayer(selection.Dim),
             new SceneLayer(selection.DimRect),
             new SceneLayer(selection.Sheen),

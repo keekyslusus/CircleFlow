@@ -8,6 +8,7 @@ internal sealed class PluginRuntimeLifetime
     private readonly Func<Task> _stopMusic;
     private readonly Func<Task, Task> _stopTranslation;
     private readonly Func<Task> _stopVisualSearch;
+    private readonly IDisposable? _cloudOcrHttpClient;
     private readonly PluginLog _log;
     private readonly object _gate = new();
     private Task? _stopTask;
@@ -19,7 +20,8 @@ internal sealed class PluginRuntimeLifetime
         Func<Task> stopMusic,
         Func<Task, Task> stopTranslation,
         Func<Task> stopVisualSearch,
-        PluginLog log)
+        PluginLog log,
+        IDisposable? cloudOcrHttpClient = null)
     {
         _stopSession = stopSession;
         _stopHotkey = stopHotkey;
@@ -27,6 +29,7 @@ internal sealed class PluginRuntimeLifetime
         _stopMusic = stopMusic;
         _stopTranslation = stopTranslation;
         _stopVisualSearch = stopVisualSearch;
+        _cloudOcrHttpClient = cloudOcrHttpClient;
         _log = log;
     }
 
@@ -62,8 +65,15 @@ internal sealed class PluginRuntimeLifetime
         var translation = operations.RunAsync("stop-translation", () => _stopTranslation(session));
         var music = StopAfterSessionAsync(session, "stop-music", _stopMusic, operations);
         var visualSearch = StopAfterSessionAsync(session, "stop-visual-search", _stopVisualSearch, operations);
+        var cloudOcr = _cloudOcrHttpClient is null
+            ? Task.CompletedTask
+            : StopAfterSessionAsync(session, "lens-ocr-http", () =>
+            {
+                _cloudOcrHttpClient.Dispose();
+                return Task.CompletedTask;
+            }, operations);
 
-        await Task.WhenAll(hotkey, browser, translation, music, visualSearch).ConfigureAwait(false);
+        await Task.WhenAll(hotkey, browser, translation, music, visualSearch, cloudOcr).ConfigureAwait(false);
         operations.ThrowIfFailed();
     }
 

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using CircleToSearch.Capture;
 using CircleToSearch.Capture.OverlayInteractions;
 using CircleToSearch.TextRecognition;
@@ -146,6 +147,60 @@ public sealed class OverlayImageTextCoordinatorTests
     }
 
     [Fact]
+    public void Language_independent_recognition_ignores_missing_ocr_languages_and_layout_switches()
+    {
+        Assert.Null(RunOnSta(() =>
+        {
+            var source = Source(100, 40);
+            var visual = OverlayVisualFactory.CreateRoot(
+                source, new Size(100, 40), 0, false, TestUiStrings.English);
+            var lasso = new SelectionOverlayController(
+                visual.Selection, visual.Root, new GdiRectangle(0, 0, 100, 40), 1, 0, 12,
+                false, () => true, (_, _) => true, () => { }, _ => { }, () => { }, () => { },
+                subscribeInput: false);
+            var text = new TextSelectionOverlayController(
+                visual.TextSelection, visual.Root, visual.Selection.InputSurface,
+                new OverlayCoordinateMapper(1, false, new GdiSize(100, 40)),
+                new OcrTextHitTester(),
+                new ClipboardCopyService(_ => { }, _ => { }, TestUiStrings.English),
+                () => "google-lens", _ => { }, TestUiStrings.English, false);
+            var pointer = new PointerGestureRouter(
+                visual.Selection, visual.Root, lasso, text,
+                () => true, (_, _) => true, _ => new Point(20, 20));
+            var recognizer = new GestureObservingRecognizer(() => pointer.ActiveGesture);
+            var ocr = new OcrOverlayController(source, visual.Root.Dispatcher, recognizer, null, _ => { });
+            var scheduled = new List<Action>();
+            try
+            {
+                using var coordinator = new OverlayImageTextCoordinator(
+                    pointer, text, ocr, null, TestUiStrings.English, "ja-JP",
+                    source, new OcrLanguageCatalog([new("en-US", "English"), new("ru-RU", "Russian")]),
+                    scheduleDelay: (_, callback) => scheduled.Add(callback),
+                    languageIndependent: true);
+                coordinator.Start();
+                Assert.Equal([null], recognizer.Languages);
+
+                coordinator.OnInputLanguageChanged("ru-RU");
+                coordinator.OnInputLanguageChanged("en-US");
+                Assert.Empty(scheduled);
+                Assert.Equal([null], recognizer.Languages);
+            }
+            finally
+            {
+                ocr.Dispose();
+                pointer.Dispose();
+                text.Dispose();
+                lasso.Dispose();
+                visual.TranslationAction.LoadingIndicator.Dispose();
+                visual.Music.LoadingIndicator.Dispose();
+                visual.Music.Waveform.Dispose();
+                visual.Bottom.LayoutTransitions.Dispose();
+                visual.Effects.SceneRipples.Dispose();
+            }
+        }));
+    }
+
+    [Fact]
     public void Image_change_cancels_active_gesture_before_restarting_ocr()
     {
         var failure = RunOnSta(() =>
@@ -255,6 +310,93 @@ public sealed class OverlayImageTextCoordinatorTests
         });
 
         Assert.Null(failure);
+    }
+
+    [Fact]
+    public void Language_independent_cache_reuses_original_after_layout_switch_and_translation()
+    {
+        var failure = RunOnSta(() =>
+        {
+            var original = Source(100, 40);
+            var translated = Source(100, 40);
+            var visual = OverlayVisualFactory.CreateRoot(original, new Size(100, 40), 0, false, TestUiStrings.English);
+            var lasso = new SelectionOverlayController(
+                visual.Selection, visual.Root, new System.Drawing.Rectangle(0, 0, 100, 40), 1, 0, 10, false,
+                () => true, (_, _) => true, () => { }, _ => { }, () => { }, () => { }, subscribeInput: false);
+            var text = new TextSelectionOverlayController(
+                visual.TextSelection, visual.Root, visual.Selection.InputSurface,
+                new OverlayCoordinateMapper(1, false, new GdiSize(100, 40)), new OcrTextHitTester(),
+                new ClipboardCopyService(_ => { }, _ => { }, TestUiStrings.English), () => "google-lens", _ => { },
+                TestUiStrings.English, false);
+            var pointer = new PointerGestureRouter(
+                visual.Selection, visual.Root, lasso, text, () => true, (_, _) => true, _ => new Point(20, 20));
+            var calls = new List<BitmapSource>();
+            var deliveries = 0;
+            DispatcherFrame? waiting = null;
+            var targetDeliveries = 0;
+            var recognizer = new CountingRecognizer(image => calls.Add(image));
+            var ocr = new OcrOverlayController(
+                original, visual.Root.Dispatcher, recognizer, "en-US",
+                _ =>
+                {
+                    if (++deliveries >= targetDeliveries && waiting is not null) waiting.Continue = false;
+                },
+                languageIndependent: true);
+            using var coordinator = new OverlayImageTextCoordinator(
+                pointer, text, ocr, null, TestUiStrings.English, "en-US", original,
+                new CircleToSearch.TextRecognition.OcrLanguageCatalog([new("en-US", "English"), new("ru-RU", "Russian")]),
+                languageIndependent: true);
+
+            try
+            {
+                void WaitFor(int count)
+                {
+                    if (deliveries >= count) return;
+                    targetDeliveries = count;
+                    waiting = new DispatcherFrame();
+                    var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                    timer.Tick += (_, _) => waiting.Continue = false;
+                    timer.Start();
+                    Dispatcher.PushFrame(waiting);
+                    timer.Stop();
+                    waiting = null;
+                }
+                coordinator.Start();
+                WaitFor(1);
+                coordinator.OnInputLanguageChanged("ru-RU");
+                coordinator.OnImageChanged(translated, "ru");
+                WaitFor(2);
+                coordinator.OnImageChanged(original, null);
+                WaitFor(3);
+
+                Assert.Equal(3, deliveries);
+                Assert.Equal([original, translated], calls);
+            }
+            finally
+            {
+                ocr.Dispose();
+                pointer.Dispose();
+                text.Dispose();
+                lasso.Dispose();
+                visual.TranslationAction.LoadingIndicator.Dispose();
+                visual.Music.LoadingIndicator.Dispose();
+                visual.Music.Waveform.Dispose();
+                visual.Bottom.LayoutTransitions.Dispose();
+                visual.Effects.SceneRipples.Dispose();
+            }
+        });
+
+        Assert.Null(failure);
+    }
+
+    private sealed class CountingRecognizer(Action<BitmapSource> onRecognize) : IOcrRecognizer
+    {
+        public Task<OcrRecognitionOutcome> RecognizeAsync(
+            BitmapSource source, string? requestedLanguageTag, CancellationToken cancellationToken)
+        {
+            onRecognize(source);
+            return Task.FromResult(OcrRecognitionOutcome.NoText());
+        }
     }
 
     private static BitmapSource Source(int width, int height)

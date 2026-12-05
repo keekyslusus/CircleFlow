@@ -17,6 +17,8 @@
     <system:String x:Key="app_settings_every_56">Каждые 56 дней</system:String>
     <system:String x:Key="app_settings_never">Никогда</system:String>
     <system:String x:Key="app_settings_selection_toolbar">Панель выделения</system:String>
+    <system:String x:Key="app_settings_cloud_text_recognition">Распознавать текст через Google Объектив</system:String>
+    <system:String x:Key="app_settings_cloud_text_recognition_sub">Точнее читает любые языки и мелкий текст. Google получает весь снимок экрана</system:String>
     <system:String x:Key="app_settings_links_qr_codes">Ссылки и QR-коды</system:String>
     <system:String x:Key="app_settings_scan_qr_codes">Искать QR-коды</system:String>
     <system:String x:Key="app_settings_scan_qr_codes_sub">Предлагает открыть или скопировать QR-коды на снимке экрана. Распознавание не покидает этот ПК</system:String>

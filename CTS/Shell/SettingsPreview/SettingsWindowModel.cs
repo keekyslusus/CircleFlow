@@ -49,6 +49,8 @@ internal sealed class SettingsWindowModel(
     public bool IgnoreHotkeyInFullscreen => settings.Snapshot.IgnoreHotkeyInFullscreen;
     public bool UiSounds => settings.Snapshot.UiSounds;
     public bool ScanQrCodes => settings.Snapshot.ScanQrCodes;
+
+    public bool CloudTextRecognition => settings.Snapshot.CloudTextRecognition;
     public bool OverlayZoom => settings.Snapshot.OverlayZoom;
     public bool OverlayPen => settings.Snapshot.OverlayPen;
     public int BrowserDataCleanupDays => settings.Snapshot.BrowserDataCleanupDays;
@@ -107,6 +109,8 @@ internal sealed class SettingsWindowModel(
     public bool SelectUiSounds(bool enabled) => settings.SetUiSounds(enabled).Success;
 
     public bool SelectScanQrCodes(bool scan) => settings.SetScanQrCodes(scan).Success;
+
+    public bool SelectCloudTextRecognition(bool enabled) => settings.SetCloudTextRecognition(enabled).Success;
 
     public bool SelectOverlayZoom(bool enabled) => settings.SetOverlayZoom(enabled).Success;
 
@@ -171,6 +175,7 @@ internal sealed class SettingsWindowModel(
         if (!SelectUiSounds(defaults.UiSounds)) return strings.StorageSaveFailed;
         if (!settings.SetHiddenToolbarActions(defaults.HiddenToolbarActions).Success) return strings.StorageSaveFailed;
         if (!SelectScanQrCodes(defaults.ScanQrCodes)) return strings.StorageSaveFailed;
+        if (!SelectCloudTextRecognition(defaults.CloudTextRecognition)) return strings.StorageSaveFailed;
         if (!SelectBrowserDataCleanup(defaults.BrowserDataCleanupDays)) return strings.StorageSaveFailed;
         if (!SelectSaveMusicHistory(defaults.SaveMusicHistory)) return strings.StorageSaveFailed;
         if (!SelectMusicHistoryRetention(defaults.MusicHistoryRetentionDays)) return strings.StorageSaveFailed;

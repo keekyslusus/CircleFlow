@@ -99,6 +99,11 @@ public sealed class SettingsService
         lock (_gate) return Commit(_current with { ScanQrCodes = scan });
     }
 
+    public SettingsChangeResult SetCloudTextRecognition(bool enabled)
+    {
+        lock (_gate) return Commit(_current with { CloudTextRecognition = enabled });
+    }
+
     public SettingsChangeResult SetOverlayZoom(bool enabled)
     {
         lock (_gate) return Commit(_current with { OverlayZoom = enabled });

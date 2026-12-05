@@ -152,6 +152,29 @@ public sealed class PluginRuntimeLifetimeTests
         Assert.Equal(1, calls);
     }
 
+    [Fact]
+    public async Task Cloud_ocr_http_client_is_disposed_after_session_settles()
+    {
+        var session = Gate();
+        var disposed = Gate();
+        var lifetime = new PluginRuntimeLifetime(
+            () => session.Task, () => Task.CompletedTask, () => Task.CompletedTask,
+            () => Task.CompletedTask, _ => Task.CompletedTask, () => Task.CompletedTask,
+            NewLog(),
+            new CallbackDisposable(() => disposed.TrySetResult()));
+        var stopping = lifetime.StopAsync();
+        await Task.Delay(30);
+        Assert.False(disposed.Task.IsCompleted);
+        session.SetResult();
+        await stopping.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(disposed.Task.IsCompleted);
+    }
+
+    private sealed class CallbackDisposable(Action onDispose) : IDisposable
+    {
+        public void Dispose() => onDispose();
+    }
+
     internal static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     internal static PluginLog NewLog()

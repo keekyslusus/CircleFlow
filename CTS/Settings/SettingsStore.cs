@@ -106,6 +106,7 @@ internal sealed class SettingsStore(AppPaths paths)
             UiSounds = Flag(nameof(AppSettings.UiSounds), defaults.UiSounds),
             HiddenToolbarActions = Actions(nameof(AppSettings.HiddenToolbarActions), defaults.HiddenToolbarActions),
             ScanQrCodes = Flag(nameof(AppSettings.ScanQrCodes), defaults.ScanQrCodes),
+            CloudTextRecognition = Flag(nameof(AppSettings.CloudTextRecognition), defaults.CloudTextRecognition),
             OverlayZoom = Flag(nameof(AppSettings.OverlayZoom), defaults.OverlayZoom),
             OverlayPen = Flag(nameof(AppSettings.OverlayPen), defaults.OverlayPen),
             BrowserDataCleanupDays = Number(nameof(AppSettings.BrowserDataCleanupDays), defaults.BrowserDataCleanupDays),

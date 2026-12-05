@@ -32,6 +32,7 @@ public sealed class OverlayVisualCompositionTests
             UIElement[] expected =
             [
                 visual.Selection.Screenshot,
+                visual.Selection.TranslatedLayer,
                 visual.Selection.DimLayer,
                 visual.Selection.Sheen,
                 visual.Selection.Halo,
@@ -50,7 +51,7 @@ public sealed class OverlayVisualCompositionTests
             ];
 
             Assert.Equal(expected, visual.Root.Children.Cast<UIElement>());
-            Assert.All(expected.Take(8), layer => Assert.False(layer.IsHitTestVisible));
+            Assert.All(expected.Take(9), layer => Assert.False(layer.IsHitTestVisible));
             // The dim is cached at reduced resolution, inside a clip that keeps a zoomed dim from growing the cache.
             var dimClip = Assert.IsType<Grid>(Assert.Single(visual.Selection.DimLayer.Children));
             Assert.True(dimClip.ClipToBounds);

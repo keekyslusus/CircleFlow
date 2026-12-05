@@ -493,6 +493,104 @@ public sealed class ScreenTranslationOverlayControllerTests
         Assert.Null(failure);
     }
 
+    [Fact]
+    public void High_res_region_patch_is_kept_for_zoom_toggled_committed_and_cleared_on_close()
+    {
+        var failure = RunOnSta(() =>
+        {
+            var original = Source(640, 400);
+            var visual = OverlayVisualFactory.CreateRoot(original, new Size(320, 200), 20, false, TestUiStrings.English);
+            var mapper = new OverlayCoordinateMapper(scale: 2, overscan: true, new System.Drawing.Size(640, 400));
+            var state = new OverlayInteractionState();
+            var commands = new List<IOverlayCommand>();
+            using var activity = new OverlayActivityPresenter(visual.ActivityHost, () => false);
+            using var controller = new ScreenTranslationOverlayController(
+                visual.TranslationAction,
+                activity,
+                visual.TranslationOverlay,
+                visual.Bottom,
+                visual.Effects,
+                visual.Root,
+                TestUiStrings.English,
+                () => true,
+                () => { },
+                () => "ru",
+                commands.Add,
+                target => state.TransitionTo(target),
+                _ => { },
+                () => false,
+                false,
+                visual.Selection.Screenshot,
+                translatedLayer: visual.Selection.TranslatedLayer,
+                mapper: mapper);
+
+            var region = new System.Drawing.Rectangle(100, 60, 200, 100);
+            controller.SetRegion(region);
+            controller.Toggle();
+            var regionRequest = Assert.IsType<ScreenTranslationRequested>(Assert.Single(commands));
+            var highRes = Source(500, 250);
+            controller.ShowResult(new(regionRequest.RequestId, highRes));
+
+            Assert.Equal(640, ((BitmapSource)visual.Selection.Screenshot.Source).PixelWidth);
+            var patch = Assert.IsType<Image>(Assert.Single(visual.Selection.TranslatedLayer.Children));
+            Assert.Same(highRes, patch.Source);
+            Assert.Equal(BitmapScalingMode.HighQuality, RenderOptions.GetBitmapScalingMode(patch));
+            Assert.Equal(51, Canvas.GetLeft(patch));
+            Assert.Equal(31, Canvas.GetTop(patch));
+            Assert.Equal(100, patch.Width);
+            Assert.Equal(50, patch.Height);
+
+            // Toggle to original removes the patch; toggle back restores it from cache.
+            controller.Toggle();
+            Assert.Empty(visual.Selection.TranslatedLayer.Children);
+            controller.Toggle();
+            Assert.Same(patch, Assert.Single(visual.Selection.TranslatedLayer.Children));
+
+            // Dismissing selection commits the patch so it stays sharp while panning/zooming.
+            controller.CommitVisibleImage();
+            state.TransitionTo(OverlayInteractionMode.Selecting);
+            Assert.Same(patch, Assert.Single(visual.Selection.TranslatedLayer.Children));
+
+            // Translating an overlapping large region (e.g. Ctrl+A) hides only intersecting committed patches.
+            var disjoint = new System.Drawing.Rectangle(400, 260, 160, 80);
+            controller.SetRegion(disjoint);
+            controller.Toggle();
+            var disjointRequest = Assert.IsType<ScreenTranslationRequested>(commands[1]);
+            controller.ShowResult(new(disjointRequest.RequestId, Source(400, 200)));
+            var disjointPatch = Assert.IsType<Image>(visual.Selection.TranslatedLayer.Children[1]);
+            controller.CommitVisibleImage();
+            state.TransitionTo(OverlayInteractionMode.Selecting);
+
+            controller.SetRegion(new System.Drawing.Rectangle(0, 0, 350, 220));
+            controller.Toggle();
+            var overlapRequest = Assert.IsType<ScreenTranslationRequested>(commands[2]);
+            controller.ShowResult(new(overlapRequest.RequestId, Source(350, 220)));
+            Assert.Equal(Visibility.Collapsed, patch.Visibility);
+            Assert.Equal(Visibility.Visible, disjointPatch.Visibility);
+            controller.Toggle();
+            Assert.Equal(Visibility.Visible, patch.Visibility);
+            controller.Toggle();
+            Assert.Equal(Visibility.Collapsed, patch.Visibility);
+            controller.CommitVisibleImage();
+            state.TransitionTo(OverlayInteractionMode.Selecting);
+            Assert.Same(disjointPatch, Assert.Single(visual.Selection.TranslatedLayer.Children));
+
+            // Translating the whole screen hides the remaining committed patch; SetRegion commits that cleanup.
+            controller.Toggle();
+            var wholeRequest = Assert.IsType<ScreenTranslationRequested>(commands[3]);
+            controller.ShowResult(new(wholeRequest.RequestId, Source(640, 400)));
+            Assert.Equal(Visibility.Collapsed, disjointPatch.Visibility);
+            controller.SetRegion(new System.Drawing.Rectangle(10, 10, 40, 40));
+            Assert.Empty(visual.Selection.TranslatedLayer.Children);
+
+            controller.CancelForClosing();
+            Assert.Empty(visual.Selection.TranslatedLayer.Children);
+            visual.Music.Waveform.Dispose();
+            visual.Effects.SceneRipples.Dispose();
+        });
+        Assert.Null(failure);
+    }
+
     private static BitmapSource Source(int width, int height)
     {
         var stride = width * 4;

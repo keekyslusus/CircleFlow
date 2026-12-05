@@ -19,7 +19,8 @@ public sealed record SearchSessionOptions(
     SelectionToolbarAction HiddenToolbarActions = SelectionToolbarAction.None,
     bool ScanQrCodes = false,
     bool Zoom = false,
-    bool Pen = false)
+    bool Pen = false,
+    bool CloudTextRecognition = false)
 {
     internal static SearchSessionOptions From(AppSettings settings, OcrLanguageCatalog languages, CultureInfo culture,
         KeyboardLanguageSnapshot inputLanguage = default) =>
@@ -31,5 +32,6 @@ public sealed record SearchSessionOptions(
             settings.HiddenToolbarActions,
             settings.ScanQrCodes,
             settings.OverlayZoom,
-            settings.OverlayPen);
+            settings.OverlayPen,
+            settings.CloudTextRecognition);
 }

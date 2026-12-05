@@ -43,4 +43,5 @@ internal sealed record OverlayControllerContext(
     SelectionToolbarAction HiddenToolbarActions = SelectionToolbarAction.None,
     bool ScanQrCodes = false,
     bool Zoom = false,
-    bool Pen = false);
+    bool Pen = false,
+    bool CloudTextRecognition = false);

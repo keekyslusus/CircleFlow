@@ -687,26 +687,50 @@
                                             </Grid.ColumnDefinitions>
                                             <Viewbox Width="21" Height="21" VerticalAlignment="Center">
                                                 <Canvas Width="24" Height="24">
-                                                    <Path Style="{StaticResource OutlineIcon}" Data="{x:Static ui:PluginIcons.TranslateOutlined}"/>
+                                                    <Path Style="{StaticResource OutlineIcon}" Data="{x:Static ui:PluginIcons.GlobeOutlined}"/>
                                                 </Canvas>
                                             </Viewbox>
                                             <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,18,0">
-                                                <TextBlock Text="{Binding [ocr_language]}" Style="{StaticResource RowTitle}"/>
-                                                <TextBlock x:Name="OcrLanguageSubtitle" Style="{StaticResource RowSubtitle}"/>
+                                                <TextBlock Text="{Binding [cloud_text_recognition]}" Style="{StaticResource RowTitle}"/>
+                                                <TextBlock Text="{Binding [cloud_text_recognition_sub]}" Style="{StaticResource RowSubtitle}"/>
                                             </StackPanel>
                                             <ContentControl Grid.Column="3" VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <Button Tag="ocr-languages" Margin="0,0,8,0" Width="33" Padding="5" ToolTip="{Binding [add_ocr_languages]}" AutomationProperties.Name="{Binding [add_ocr_languages]}">
-                                                        <Viewbox Width="20" Height="20">
-                                                            <Canvas Width="24" Height="24">
-                                                                <Path Style="{StaticResource OutlineIcon}" Data="{x:Static ui:PluginIcons.DownloadOutlined}"/>
-                                                            </Canvas>
-                                                        </Viewbox>
-                                                    </Button>
-                                                    <ComboBox x:Name="OcrLanguage" Width="160" AutomationProperties.Name="{Binding [ocr_language]}"/>
-                                                </StackPanel>
+                                                <CheckBox x:Name="CloudTextRecognition" Style="{StaticResource Toggle}" AutomationProperties.Name="{Binding [cloud_text_recognition]}"/>
                                             </ContentControl>
                                         </Grid>
+                                    </Border>
+                                    <Border x:Name="OcrLanguageRow">
+                                        <Border BorderBrush="{DynamicResource SettingsLine}" BorderThickness="0,1,0,0" Padding="19,17" MinHeight="77">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="21"/>
+                                                    <ColumnDefinition Width="16"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Viewbox Width="21" Height="21" VerticalAlignment="Center">
+                                                    <Canvas Width="24" Height="24">
+                                                        <Path Style="{StaticResource OutlineIcon}" Data="{x:Static ui:PluginIcons.TranslateOutlined}"/>
+                                                    </Canvas>
+                                                </Viewbox>
+                                                <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,18,0">
+                                                    <TextBlock Text="{Binding [ocr_language]}" Style="{StaticResource RowTitle}"/>
+                                                    <TextBlock x:Name="OcrLanguageSubtitle" Style="{StaticResource RowSubtitle}"/>
+                                                </StackPanel>
+                                                <ContentControl Grid.Column="3" VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Button Tag="ocr-languages" Margin="0,0,8,0" Width="33" Padding="5" ToolTip="{Binding [add_ocr_languages]}" AutomationProperties.Name="{Binding [add_ocr_languages]}">
+                                                            <Viewbox Width="20" Height="20">
+                                                                <Canvas Width="24" Height="24">
+                                                                    <Path Style="{StaticResource OutlineIcon}" Data="{x:Static ui:PluginIcons.DownloadOutlined}"/>
+                                                                </Canvas>
+                                                            </Viewbox>
+                                                        </Button>
+                                                        <ComboBox x:Name="OcrLanguage" Width="160" AutomationProperties.Name="{Binding [ocr_language]}"/>
+                                                    </StackPanel>
+                                                </ContentControl>
+                                            </Grid>
+                                        </Border>
                                     </Border>
                                     <Border BorderBrush="{DynamicResource SettingsLine}" BorderThickness="0,1,0,0" Padding="19,17" MinHeight="77">
                                         <Grid>
