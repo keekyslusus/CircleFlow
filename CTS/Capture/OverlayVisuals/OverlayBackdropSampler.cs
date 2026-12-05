@@ -32,7 +32,7 @@ internal sealed class OverlayBackdropSampler(SelectionOverlayVisual selection)
         var center = new Point(element.RenderSize.Width / 2, element.RenderSize.Height / 2);
         var dim = Math.Min(1, Coverage(selection.Dim, element, center) + Coverage(selection.DimRect, element, center));
         if (dim <= 0) return average;
-        var dimColor = PluginPalette.SelectionDim;
+        var dimColor = PluginPalette.SelectionFrameDim;
         return PluginPalette.Composite(average, PluginPalette.WithAlpha(dimColor, dimColor.A / 255d * dim));
     }
 

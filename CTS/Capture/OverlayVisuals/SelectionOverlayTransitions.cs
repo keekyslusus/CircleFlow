@@ -67,13 +67,52 @@ public static class SelectionOverlayTransitions
         return geometry;
     }
 
+    internal static void UpdateLiveSelectionFrame(SelectionOverlayVisual visual, Rect rect)
+    {
+        var displayRect = new Rect(
+            rect.Left,
+            rect.Top,
+            Math.Max(1, rect.Width),
+            Math.Max(1, rect.Height));
+        if (visual.SelectionFrame.Data is not RectangleGeometry existing || !AreSameRect(existing.Rect, displayRect))
+            visual.SelectionFrame.Data = BuildSelectionFrameGeometry(displayRect);
+        if (visual.SelectionFrame.HasAnimatedProperties || visual.SelectionFrame.Opacity < 0.999)
+        {
+            visual.SelectionFrame.BeginAnimation(UIElement.OpacityProperty, null);
+            visual.SelectionFrame.Opacity = 1;
+        }
+        if (visual.SelectionFrame.Effect is SelectionGlowEffect glow)
+        {
+            glow.ResetFade();
+            glow.SetSelection(displayRect);
+            glow.EnsureAnimating();
+        }
+    }
+
     public static void BeginSelectionReveal(
         SelectionOverlayVisual visual,
         Geometry revealGeometry,
         Geometry frameGeometry)
     {
+        var frameAlreadyVisible = visual.SelectionFrame.Opacity >= 0.99;
+        var rect = frameGeometry is RectangleGeometry rectangle
+            ? rectangle.Rect
+            : frameGeometry.Bounds;
         visual.DimRect.Data = revealGeometry;
-        visual.SelectionFrame.Data = frameGeometry;
+        var keptExisting = frameAlreadyVisible &&
+                           visual.SelectionFrame.Data is RectangleGeometry existing &&
+                           AreSameRect(existing.Rect, rect);
+        if (!keptExisting)
+            visual.SelectionFrame.Data = frameGeometry;
+        var effectiveRect = keptExisting && visual.SelectionFrame.Data is RectangleGeometry preserved
+            ? preserved.Rect
+            : rect;
+        if (visual.SelectionFrame.Effect is SelectionGlowEffect glow)
+        {
+            glow.ResetFade();
+            glow.SetSelection(effectiveRect);
+            glow.EnsureAnimating();
+        }
         if (!OverlayVisualResources.AnimationsEnabled())
         {
             visual.Dim.Opacity = 0;
@@ -85,11 +124,72 @@ public static class SelectionOverlayTransitions
             return;
         }
 
+        // After a live rectangular drag, Dim and DimRect carry the exact same cutout and fill; swapping them
+        // atomically avoids the 1-frame alpha dip of crossfading two identical blurred dim layers.
+        if (frameAlreadyVisible)
+        {
+            visual.Dim.BeginAnimation(UIElement.OpacityProperty, null);
+            visual.Dim.Opacity = 0;
+            visual.DimRect.BeginAnimation(UIElement.OpacityProperty, null);
+            visual.DimRect.Opacity = 1;
+            visual.Sheen.BeginAnimation(UIElement.OpacityProperty, null);
+            visual.Sheen.Opacity = 0;
+            visual.Halo.BeginAnimation(UIElement.OpacityProperty, null);
+            visual.Halo.Opacity = 0;
+            visual.Accent.BeginAnimation(UIElement.OpacityProperty, null);
+            visual.Accent.Opacity = 0;
+            return;
+        }
+
         visual.Dim.BeginAnimation(UIElement.OpacityProperty, OverlayVisualResources.Animate(1, 0, RevealDuration));
         visual.Sheen.BeginAnimation(UIElement.OpacityProperty, OverlayVisualResources.Animate(1, 0, RevealDuration));
         visual.Halo.BeginAnimation(UIElement.OpacityProperty, OverlayVisualResources.Animate(1, 0, RevealDuration));
         visual.Accent.BeginAnimation(UIElement.OpacityProperty, OverlayVisualResources.Animate(1, 0, RevealDuration));
         visual.DimRect.BeginAnimation(UIElement.OpacityProperty, OverlayVisualResources.Animate(0, 1, RevealDuration));
         visual.SelectionFrame.BeginAnimation(UIElement.OpacityProperty, OverlayVisualResources.Animate(0, 1, RevealDuration));
+    }
+
+    private static bool AreSameRect(Rect a, Rect b) =>
+        Math.Abs(a.X - b.X) <= 0.01 &&
+        Math.Abs(a.Y - b.Y) <= 0.01 &&
+        Math.Abs(a.Width - b.Width) <= 0.01 &&
+        Math.Abs(a.Height - b.Height) <= 0.01;
+
+    internal static void BeginSelectionFrameFadeOut(
+        SelectionOverlayVisual visual,
+        TimeSpan duration,
+        Action? completed = null)
+    {
+        if (visual.SelectionFrame.Effect is SelectionGlowEffect glow && visual.SelectionFrame.Opacity > 0.001)
+        {
+            glow.BeginFadeOut(duration, () =>
+            {
+                visual.SelectionFrame.BeginAnimation(UIElement.OpacityProperty, null);
+                visual.SelectionFrame.Opacity = 0;
+                completed?.Invoke();
+            });
+            return;
+        }
+
+        if (!OverlayVisualResources.AnimationsEnabled() || visual.SelectionFrame.Opacity <= 0.001)
+        {
+            visual.SelectionFrame.BeginAnimation(UIElement.OpacityProperty, null);
+            visual.SelectionFrame.Opacity = 0;
+            StopSelectionGlow(visual);
+            completed?.Invoke();
+            return;
+        }
+
+        var fade = OverlayVisualResources.Animate(visual.SelectionFrame.Opacity, 0, duration);
+        fade.Completed += (_, _) => completed?.Invoke();
+        visual.SelectionFrame.BeginAnimation(UIElement.OpacityProperty, fade);
+    }
+
+    internal static void StopSelectionGlow(SelectionOverlayVisual visual, bool clearSelection = false)
+    {
+        if (visual.SelectionFrame.Effect is not SelectionGlowEffect glow) return;
+        glow.ResetFade();
+        glow.StopAnimation();
+        if (clearSelection) glow.SetSelection(Rect.Empty);
     }
 }

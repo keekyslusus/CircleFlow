@@ -204,6 +204,7 @@ public sealed class OverlayWindow : Window
         _selectionHint = _controllers.SelectionHint;
         _qrCodes = _controllers.QrCodes;
         _zoom = _controllers.Zoom;
+        if (_zoom is not null) _zoom.ZoomedChanged += OnZoomedChanged;
         _pen = _controllers.Pen;
 
         Loaded += OnLoaded;
@@ -551,20 +552,50 @@ public sealed class OverlayWindow : Window
         if (!waitForSelectionHold) FinishShutdown();
     }
 
+    private static readonly TimeSpan SelectionExitFadeDuration = TimeSpan.FromMilliseconds(240);
+    private bool _fadeScreenshotAfterUnzoom;
+
     private void OnSelectionHoldCompleted()
     {
         if (Mode is OverlayInteractionMode.WidgetLoading or OverlayInteractionMode.WidgetResult)
             FadeToDesktop();
         else if (Mode == OverlayInteractionMode.Closing)
+            BeginSelectionExitFade();
+    }
+
+    private void BeginSelectionExitFade()
+    {
+        if (_exitFadeStarted) return;
+        _exitFadeStarted = true;
+        if (!IsVisible || !OverlayVisualResources.AnimationsEnabled())
+        {
             FinishShutdown();
+            return;
+        }
+
+        if (_clickThroughOnCancel) MakeClickThrough();
+        IsHitTestVisible = false;
+        _actionTray.BeginExit();
+        _selection.BeginSelectionExitFade(SelectionExitFadeDuration, FinishShutdown);
     }
 
     // The screenshot fades out to the live desktop, which is never zoomed, so the dim and its cutout left over it
-    // glide back to where they belong on that desktop.
+    // glide back to where they belong on that desktop. While zooming out, keep the screenshot opaque so the 1x live
+    // desktop does not ghost through the magnified screenshot; fade it once the unzoom aligns with the desktop.
     private void FadeToDesktop()
     {
-        _selection.FadeSelectionVisuals();
-        _zoom?.Unzoom();
+        var waitForUnzoom = _zoom is { IsZoomed: true };
+        if (waitForUnzoom) _zoom!.Unzoom();
+        _fadeScreenshotAfterUnzoom = waitForUnzoom;
+        _selection.FadeSelectionVisuals(fadeScreenshot: !waitForUnzoom);
+    }
+
+    private void OnZoomedChanged(bool zoomed)
+    {
+        if (zoomed || !_fadeScreenshotAfterUnzoom) return;
+        _fadeScreenshotAfterUnzoom = false;
+        if (Mode is OverlayInteractionMode.WidgetLoading or OverlayInteractionMode.WidgetResult or OverlayInteractionMode.Listening)
+            _selection.FadeScreenshotToDesktop();
     }
 
     private void OnSelectionRejected()
@@ -676,6 +707,8 @@ public sealed class OverlayWindow : Window
         {
             case OverlayInteractionMode.WidgetLoading:
             case OverlayInteractionMode.WidgetResult:
+                var deferFadeForHold = target == OverlayInteractionMode.WidgetLoading &&
+                                       _pointer.ActiveGesture == ActivePointerGesture.Lasso;
                 _imageSelection.Dismiss();
                 _pointer.Cancel();
                 _textSelection.Dismiss();
@@ -686,7 +719,7 @@ public sealed class OverlayWindow : Window
                 _translation.SetActionEnabled(false);
                 if (target == OverlayInteractionMode.WidgetLoading)
                     RestoreSelectionChrome();
-                FadeToDesktop();
+                if (!deferFadeForHold) FadeToDesktop();
                 Cursor = Cursors.Arrow;
                 break;
             case OverlayInteractionMode.Listening:
@@ -704,6 +737,7 @@ public sealed class OverlayWindow : Window
                 Cursor = Cursors.Arrow;
                 break;
             case OverlayInteractionMode.Selecting:
+                _fadeScreenshotAfterUnzoom = false;
                 _widget.DismissResult();
                 _music.DismissResult();
                 _translation.DismissStateCard();
@@ -897,6 +931,7 @@ public sealed class OverlayWindow : Window
         StopInputSwitcherCheck();
         Closed -= OnClosed;
         Dispatcher.ShutdownStarted -= OnDispatcherShutdownStarted;
+        if (_zoom is not null) _zoom.ZoomedChanged -= OnZoomedChanged;
         UnqueueEntranceRipple();
         _controllers.Dispose();
         _visual.Bottom.LayoutTransitions.Dispose();

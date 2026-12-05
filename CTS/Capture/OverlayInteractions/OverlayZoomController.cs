@@ -79,6 +79,8 @@ internal sealed class OverlayZoomController : IDisposable
 
     internal double Scale => _camera.Scale;
 
+    internal bool IsZoomed => _camera.IsZoomed;
+
     internal Point ToViewport(Point scene) => _camera.ToViewport(scene);
 
     internal Rect ToViewport(Rect scene) => _camera.ToViewport(scene);
@@ -307,6 +309,9 @@ internal sealed class OverlayZoomController : IDisposable
                     break;
                 case DropShadowEffect { IsFrozen: false } shadow when _effectRadius > 0:
                     shadow.BlurRadius = _effectRadius / scale;
+                    break;
+                case SelectionGlowEffect { IsFrozen: false } glow:
+                    glow.SetZoomScale(scale);
                     break;
             }
         }

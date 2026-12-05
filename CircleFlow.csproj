@@ -46,6 +46,7 @@
     </Content>
     <Page Remove="Assets\Languages\*.xaml" />
     <EmbeddedResource Include="Assets\Languages\en.xaml" LogicalName="CircleToSearch.Languages.en.xaml" />
+    <EmbeddedResource Include="CTS\Capture\OverlayVisuals\Shaders\SelectionGlow.ps" LogicalName="CircleToSearch.Shaders.SelectionGlow.ps" />
     <Content Include="CTS\app.ico" Link="Assets\Images\app.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>

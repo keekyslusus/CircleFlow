@@ -262,7 +262,7 @@ public sealed class OverlayImageTextCoordinatorTests
                 });
                 Assert.Equal(ActivePointerGesture.Lasso, pointer.ActiveGesture);
                 lasso.Update(new Point(60, 25));
-                Assert.NotEmpty(visual.Selection.Halo.Points);
+                Assert.False(visual.Selection.SelectionFrame.Data.IsEmpty());
                 Assert.False(visual.Actions.Tray.IsHitTestVisible);
 
                 using var coordinator = new OverlayImageTextCoordinator(
@@ -276,6 +276,7 @@ public sealed class OverlayImageTextCoordinatorTests
                 coordinator.OnImageChanged(translated, "ru-RU");
 
                 Assert.Equal(ActivePointerGesture.None, pointer.ActiveGesture);
+                Assert.True(visual.Selection.SelectionFrame.Data.IsEmpty());
                 Assert.Empty(visual.Selection.Halo.Points);
                 Assert.Empty(visual.Selection.Accent.Points);
                 Assert.True(visual.Actions.Tray.IsHitTestVisible);
@@ -292,7 +293,7 @@ public sealed class OverlayImageTextCoordinatorTests
                 lasso.Update(new Point(60, 25));
                 coordinator.OnInputLanguageChanged("de-DE");
                 Assert.Equal(ActivePointerGesture.None, pointer.ActiveGesture);
-                Assert.Empty(visual.Selection.Halo.Points);
+                Assert.True(visual.Selection.SelectionFrame.Data.IsEmpty());
                 Assert.True(visual.Actions.Tray.IsHitTestVisible);
             }
             finally

@@ -55,9 +55,13 @@ public sealed class OverlayZoomControllerTests
                 AssertNear(expected, selection.Screenshot.TranslatePoint(scenePoint - new Vector(1, 1), root));
                 Assert.Equal(12 / 1.25, selection.Halo.StrokeThickness, 4);
                 Assert.Equal(2.5 / 1.25, selection.Accent.StrokeThickness, 4);
-                // Blurs are left out when the GPU cannot render them.
+                // Blurs and shaders are left out when the GPU cannot render them.
                 if (selection.Halo.Effect is BlurEffect blur) Assert.Equal(8 / 1.25, blur.Radius, 4);
-                Assert.Equal(18 / 1.25, ((DropShadowEffect)selection.SelectionFrame.Effect).BlurRadius, 4);
+                if (selection.SelectionFrame.Effect is SelectionGlowEffect glow)
+                {
+                    Assert.Equal(1.25, glow.ZoomScale, 4);
+                    Assert.Equal(SelectionGlowEffect.BasePadding / 1.25, glow.Padding, 4);
+                }
 
                 Assert.True(zoom.TryHandleShortcut(Key.D0, ModifierKeys.Control));
                 time.Advance(1000);
@@ -66,6 +70,11 @@ public sealed class OverlayZoomControllerTests
                 Assert.Equal([true, false], zoomedChanges);
                 Assert.True(selection.Screenshot.RenderTransform.Value.IsIdentity);
                 Assert.Equal(12, selection.Halo.StrokeThickness, 6);
+                if (selection.SelectionFrame.Effect is SelectionGlowEffect resetGlow)
+                {
+                    Assert.Equal(1, resetGlow.ZoomScale, 4);
+                    Assert.Equal(SelectionGlowEffect.BasePadding, resetGlow.Padding, 4);
+                }
                 Assert.False(zoom.TryHandleShortcut(Key.D0, ModifierKeys.Control));
             }
             finally { window.Close(); }
@@ -282,16 +291,22 @@ public sealed class OverlayZoomControllerTests
                     var lasso = (SelectionOverlayController)typeof(OverlayWindow)
                         .GetField("_selection", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
                     Assert.True(lasso.Begin(new Point(100, 100)));
-                    lasso.Update(new Point(300, 100));
                     lasso.Update(new Point(300, 300));
-                    lasso.Complete(new Point(100, 300));
+                    lasso.Complete(new Point(300, 300));
                     Assert.Equal(OverlayInteractionMode.WidgetLoading, window.Mode);
+                    // While still returning from zoom, Screenshot stays opaque so the 1x desktop does not ghost through it.
+                    time.Advance(80);
+                    Assert.Equal(1, selection.Screenshot.Opacity);
+                    Assert.Equal(1, selection.DimRect.Opacity);
                 }
                 time.Advance(1000);
 
                 // The screenshot has faded to the live desktop, which is never zoomed.
                 foreach (UIElement layer in new UIElement[] { selection.Screenshot, selection.DimRect, selection.SelectionFrame })
                     Assert.True(layer.RenderTransform.Value.IsIdentity);
+                time.Advance(300);
+                Assert.Equal(0, selection.Screenshot.Opacity);
+                if (!music) Assert.Equal(1, selection.DimRect.Opacity);
                 Assert.False(window.TryHandleShortcut(Key.OemPlus, ModifierKeys.Control));
             }
             finally

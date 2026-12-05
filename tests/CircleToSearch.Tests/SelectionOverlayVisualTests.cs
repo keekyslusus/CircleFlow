@@ -52,8 +52,8 @@ public sealed class SelectionOverlayVisualTests
 
             var frame = Assert.IsType<RectangleGeometry>(
                 SelectionOverlayTransitions.BuildSelectionFrameGeometry(new Rect(10, 20, 80, 60)));
-            Assert.Equal(6, frame.RadiusX);
-            Assert.Equal(6, frame.RadiusY);
+            Assert.Equal(14, frame.RadiusX);
+            Assert.Equal(14, frame.RadiusY);
         });
 
         Assert.Null(failure);
@@ -79,6 +79,16 @@ public sealed class SelectionOverlayVisualTests
 
             Assert.Same(reveal, visual.Selection.DimRect.Data);
             Assert.Same(frame, visual.Selection.SelectionFrame.Data);
+            if (visual.Selection.SelectionFrame.Effect is SelectionGlowEffect glow)
+            {
+                Assert.Equal(new Size(80, 70), glow.BoxSize);
+                Assert.Equal(new Point(50, 45), glow.BoxOrigin);
+                if (OverlayVisualResources.AnimationsEnabled())
+                    Assert.True(glow.HasAnimatedProperties);
+                SelectionOverlayTransitions.StopSelectionGlow(visual.Selection, clearSelection: true);
+                Assert.False(glow.HasAnimatedProperties);
+                Assert.Equal(new Size(), glow.BoxSize);
+            }
             if (OverlayVisualResources.AnimationsEnabled())
             {
                 Assert.True(visual.Selection.Dim.HasAnimatedProperties);
@@ -92,6 +102,73 @@ public sealed class SelectionOverlayVisualTests
             }
             visual.Music.Waveform.Dispose();
             visual.Effects.SceneRipples.Dispose();
+        });
+
+        Assert.Null(failure);
+    }
+
+    [Fact]
+    public void Live_rectangular_drag_swaps_dim_atomically_without_replacing_identical_frame()
+    {
+        var failure = RunOnSta(() =>
+        {
+            var visual = OverlayVisualFactory.CreateRoot(
+                null,
+                new Size(200, 120),
+                16,
+                lightTheme: false,
+                TestUiStrings.English);
+            var rect = new Rect(10, 10, 80, 70);
+            SelectionOverlayTransitions.UpdateLiveSelectionFrame(visual.Selection, rect);
+            var liveGeometry = visual.Selection.SelectionFrame.Data;
+
+            var reveal = SelectionOverlayTransitions.BuildRevealGeometry(
+                new Size(200, 120),
+                [new Point(10, 10), new Point(90, 10), new Point(90, 80), new Point(10, 80)]);
+            var frame = SelectionOverlayTransitions.BuildSelectionFrameGeometry(rect);
+            SelectionOverlayTransitions.BeginSelectionReveal(visual.Selection, reveal, frame);
+
+            Assert.Same(liveGeometry, visual.Selection.SelectionFrame.Data);
+            Assert.Equal(0, visual.Selection.Dim.Opacity);
+            Assert.Equal(1, visual.Selection.DimRect.Opacity);
+            Assert.False(visual.Selection.Dim.HasAnimatedProperties);
+            Assert.False(visual.Selection.DimRect.HasAnimatedProperties);
+
+            visual.Music.Waveform.Dispose();
+            visual.Effects.SceneRipples.Dispose();
+        });
+
+        Assert.Null(failure);
+    }
+
+    [Fact]
+    public void Selection_glow_effect_follows_system_accent_and_scales_with_zoom()
+    {
+        var failure = RunOnSta(() =>
+        {
+            var blueGlow = new SelectionGlowEffect(Color.FromRgb(0x00, 0x78, 0xD4));
+            var greenGlow = new SelectionGlowEffect(Color.FromRgb(0x10, 0x7C, 0x10));
+
+            Assert.NotEqual(blueGlow.AccentColor, greenGlow.AccentColor);
+            Assert.NotEqual(blueGlow.AccentColor, blueGlow.DotTint);
+
+            blueGlow.SetZoomScale(2.0);
+            Assert.Equal(2.0, blueGlow.ZoomScale, 6);
+            Assert.Equal(SelectionGlowEffect.BasePadding / 2.0, blueGlow.Padding, 6);
+
+            blueGlow.EnsureAnimating();
+            if (OverlayVisualResources.AnimationsEnabled())
+                Assert.True(blueGlow.HasAnimatedProperties);
+            Assert.Equal(1.0, blueGlow.Fade);
+            blueGlow.BeginFadeOut(TimeSpan.FromMilliseconds(200));
+            if (OverlayVisualResources.AnimationsEnabled())
+                Assert.True(blueGlow.HasAnimatedProperties);
+            else
+                Assert.Equal(0.0, blueGlow.Fade);
+            blueGlow.ResetFade();
+            Assert.Equal(1.0, blueGlow.Fade);
+            blueGlow.StopAnimation();
+            Assert.False(blueGlow.HasAnimatedProperties);
         });
 
         Assert.Null(failure);

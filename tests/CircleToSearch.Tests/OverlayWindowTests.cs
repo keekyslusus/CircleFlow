@@ -611,7 +611,7 @@ public sealed class OverlayWindowTests
             using var frame = new GdiBitmap(640, 400);
             var monitor = new GdiRectangle(0, 0, frame.Width, frame.Height);
             var commands = new List<IOverlayCommand>();
-            var pointerPosition = PointerPositions(new Point(100, 100), new Point(112, 100));
+            var pointerPosition = PointerPositions(new Point(100, 100), new Point(110, 107));
             var overlay = new OverlayWindow(
                 frame,
                 monitor,
@@ -631,7 +631,7 @@ public sealed class OverlayWindowTests
             RaisePointerGesture(overlay.VisualState.Selection.InputSurface);
 
             var selection = Assert.IsType<VisualSelection>(Assert.Single(commands));
-            Assert.Equal(new GdiRectangle(92, 92, 28, 16), selection.Selection.Bounds);
+            Assert.Equal(new GdiRectangle(100, 100, 10, 7), selection.Selection.Bounds);
             Assert.True(overlay.FrameTransferred);
             Dispatcher.Run();
         });
@@ -667,7 +667,7 @@ public sealed class OverlayWindowTests
             RaisePointerGesture(overlay.VisualState.Selection.InputSurface);
 
             var selection = Assert.IsType<VisualSelection>(Assert.Single(commands));
-            Assert.Equal(new GdiRectangle(92, 92, 56, 46), selection.Selection.Bounds);
+            Assert.Equal(new GdiRectangle(100, 100, 40, 30), selection.Selection.Bounds);
             Assert.True(overlay.FrameTransferred);
             Dispatcher.Run();
         });
@@ -708,7 +708,7 @@ public sealed class OverlayWindowTests
                 Source = input,
             });
             Assert.Empty(commands);
-            foreach (var point in new[] { new Point(140, 100), new Point(140, 130), new Point(100, 130) })
+            foreach (var point in new[] { new Point(140, 100), new Point(140, 130) })
             {
                 pointer = point;
                 input.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
@@ -779,6 +779,86 @@ public sealed class OverlayWindowTests
 
             overlay.CloseFromSession();
             Dispatcher.Run();
+        });
+
+        Assert.Null(failure);
+    }
+
+    [Theory]
+    [InlineData(SearchProviderIds.TraceMoe)]
+    [InlineData(SearchProviderIds.GoogleLens)]
+    public void Left_drag_release_preserves_live_selection_frame_without_flicker(string providerId)
+    {
+        var failure = RunOnSta(() =>
+        {
+            using var frame = new GdiBitmap(640, 400);
+            var monitor = new GdiRectangle(0, 0, frame.Width, frame.Height);
+            var commands = new List<IOverlayCommand>();
+            var pointer = new Point(80, 70);
+            SearchProviderDescriptor[] providers =
+            [
+                new(SearchProviderIds.TraceMoe, "trace.moe"),
+                new(SearchProviderIds.GoogleLens, "Google Lens"),
+            ];
+            var overlay = new OverlayWindow(
+                frame,
+                monitor,
+                monitor,
+                1.5,
+                new OverlayLaunchOptions(
+                    new OverlayOptions(8, 12),
+                    TestUiStrings.English,
+                    providers,
+                    providerId),
+                commands.Add,
+                TestOverlayControllers.CreateFactory(_ => { }, () => false, _ => pointer),
+                overscan: false);
+            overlay.Show();
+            overlay.UpdateLayout();
+            var input = overlay.VisualState.Selection.InputSurface;
+            var selection = overlay.VisualState.Selection;
+
+            input.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+                System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+            {
+                RoutedEvent = UIElement.MouseLeftButtonDownEvent,
+                Source = input,
+            });
+            pointer = new Point(220, 160);
+            input.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+            {
+                RoutedEvent = UIElement.MouseMoveEvent,
+                Source = input,
+            });
+            var liveGeometry = selection.SelectionFrame.Data;
+            Assert.False(liveGeometry.IsEmpty());
+            Assert.Equal(1, selection.SelectionFrame.Opacity);
+
+            input.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+                System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+            {
+                RoutedEvent = UIElement.MouseLeftButtonUpEvent,
+                Source = input,
+            });
+
+            Assert.Equal(1, selection.SelectionFrame.Opacity);
+            Assert.False(selection.SelectionFrame.HasAnimatedProperties);
+            Assert.Same(liveGeometry, selection.SelectionFrame.Data);
+            Assert.Equal(0, selection.Dim.Opacity);
+            Assert.Equal(1, selection.DimRect.Opacity);
+            Assert.False(selection.Dim.HasAnimatedProperties);
+            Assert.False(selection.DimRect.HasAnimatedProperties);
+            if (selection.SelectionFrame.Effect is SelectionGlowEffect glow)
+            {
+                Assert.True(glow.BoxSize.Width > 0 && glow.BoxSize.Height > 0);
+                Assert.Equal(1.0, glow.Fade);
+                if (OverlayVisualResources.AnimationsEnabled())
+                    Assert.True(glow.HasAnimatedProperties);
+            }
+
+            overlay.CloseFromSession();
+            Dispatcher.Run();
+            foreach (var command in commands) OverlayCommandOwnership.DisposePayload(command);
         });
 
         Assert.Null(failure);

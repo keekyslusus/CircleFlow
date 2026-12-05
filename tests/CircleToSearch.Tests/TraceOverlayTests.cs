@@ -365,10 +365,9 @@ public sealed class TraceOverlayTests
             var lasso = (SelectionOverlayController)typeof(OverlayWindow)
                 .GetField("_selection", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(overlay)!;
             Assert.True(lasso.Begin(new Point(10, 10)));
-            lasso.Update(new Point(110, 10));
             lasso.Update(new Point(110, 110));
-            lasso.Complete(new Point(10, 110));
-            Assert.NotEmpty(overlay.VisualState.Selection.Accent.Points);
+            lasso.Complete(new Point(110, 110));
+            Assert.False(overlay.VisualState.Selection.SelectionFrame.Data.IsEmpty());
             Assert.Equal(2, commands.Count);
             Assert.IsType<VisualSelectionStarted>(commands[0]);
             var selection = Assert.IsType<VisualSelection>(commands[1]);
@@ -435,8 +434,8 @@ public sealed class TraceOverlayTests
             if (!startMusic)
             {
                 Assert.True(lasso.Begin(new Point(150, 10)));
-                Assert.Single(overlay.VisualState.Selection.Accent.Points);
-                lasso.Update(new Point(250, 10));
+                lasso.Update(new Point(250, 100));
+                Assert.False(overlay.VisualState.Selection.SelectionFrame.Data.IsEmpty());
                 lasso.Complete(new Point(250, 100));
                 Assert.Equal(OverlayInteractionMode.WidgetLoading, overlay.Mode);
                 Assert.Equal(2, commands.OfType<VisualSelection>().Count());
