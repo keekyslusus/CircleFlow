@@ -40,7 +40,7 @@ public sealed class GoogleLensOcrRecognizer(HttpClient http, PluginLog? log = nu
             return OcrRecognitionOutcome.Canceled();
         }
         catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException
-            or InvalidDataException or JsonException or InvalidOperationException or FormatException
+            or IOException or InvalidDataException or JsonException or InvalidOperationException or FormatException
             or NotSupportedException)
         {
             log?.Warn(nameof(GoogleLensOcrRecognizer),

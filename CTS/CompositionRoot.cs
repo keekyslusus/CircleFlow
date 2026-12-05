@@ -481,7 +481,8 @@ public static class CompositionRoot
             musicLifetime.StopAsync,
             translationLifetime.StopAsync,
             visualSearchLifetime.StopAsync,
-            log);
+            log,
+            lensOcrHttpClient);
         var runtime = rollback.TransferAllTo(new AppRuntime(coordinator, lifetime, settings, providerSelection, ocrLanguages,
             musicHistory, musicResultPresenter, sounds, images));
 
@@ -660,16 +661,16 @@ public static class CompositionRoot
             var frameSource = context.Visual.Selection.Screenshot.Source as BitmapSource
                 ?? throw new InvalidOperationException("The overlay frame source is missing.");
             OverlayImageTextCoordinator? imageText = null;
+            var cloudOcrEnabled = context.CloudTextRecognition && dependencies.CloudOcrRecognizer is not null;
             var ocr = Track(new OcrOverlayController(
                 frameSource,
                 context.CoordinateRoot.Dispatcher,
-                context.CloudTextRecognition && dependencies.CloudOcrRecognizer is { } cloudOcr
-                    ? cloudOcr
-                    : dependencies.OcrRecognizer,
+                cloudOcrEnabled ? dependencies.CloudOcrRecognizer! : dependencies.OcrRecognizer,
                 context.OcrLanguageTag,
                 outcome => imageText?.OnCompleted(outcome),
                 dependencies.Log,
-                dependencies.MemoryProfiler));
+                dependencies.MemoryProfiler,
+                languageIndependent: cloudOcrEnabled));
             ImageSelectionOverlayController? imageSelection = null;
             Func<BitmapSource> visibleImage = () => (BitmapSource)context.Visual.Selection.Screenshot.Source;
             var pen = context.Pen
@@ -731,7 +732,7 @@ public static class CompositionRoot
                     qrCodes.SetSuppressed(false);
                 },
                 changeTrayLayout: ChangeTrayLayout,
-                languageIndependent: context.CloudTextRecognition && dependencies.CloudOcrRecognizer is not null));
+                languageIndependent: cloudOcrEnabled));
             var translation = Track(new ScreenTranslationOverlayController(
                 context.Visual.TranslationAction,
                 activityPresenter,
@@ -751,7 +752,9 @@ public static class CompositionRoot
                 context.Visual.Selection.Screenshot,
                 imageText.OnImageChanged,
                 dependencies.MemoryProfiler,
-                () => playSound(UiSound.Found)));
+                () => playSound(UiSound.Found),
+                context.Visual.Selection.TranslatedLayer,
+                mapper));
             var debug = Track(new DebugOverlayController(
                 context.Visual.Debug,
                 context.Visual.LightTheme,

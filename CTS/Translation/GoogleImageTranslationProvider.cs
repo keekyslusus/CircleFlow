@@ -1,7 +1,7 @@
 using System.IO;
 using System.Net.Http;
-using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using CircleToSearch.Capture;
 
 namespace CircleToSearch.Translation;
 
@@ -18,6 +18,12 @@ internal interface IImageTranslationSigner
 internal sealed class GoogleImageTranslationProvider(HttpClient http, IImageTranslationSigner signer,
     TranslationMemoryProfiler? profiler = null) : IImageTranslationProvider
 {
+    private const int MaxLongSidePx = 4096;
+    // Google's endpoint downscales responses above ~2 MP (1884x1060) and renders small UI text poorly at 1x,
+    // so smaller crops are pre-upscaled within that budget for cleaner text rendering and color accuracy.
+    private const long MaxPreUpscalePixels = 1_900_000;
+    private const double MaxPreUpscaleFactor = 2.5;
+
     public async Task<BitmapSource> TranslateAsync(BitmapSource source, string target, CancellationToken cancellation)
     {
         var scope = Guid.NewGuid().ToString("N");
@@ -47,11 +53,29 @@ internal sealed class GoogleImageTranslationProvider(HttpClient http, IImageTran
         finally { profiler?.Mark("translation_end", scope); }
     }
 
-    private static byte[] Encode(BitmapSource source)
+    internal static (int Width, int Height) CalculateEncodeSize(int width, int height)
     {
-        BitmapSource image = source;
-        var scale = Math.Min(1d, 4096d / Math.Max(source.PixelWidth, source.PixelHeight));
-        if (scale < 1) image = new TransformedBitmap(source, new ScaleTransform(scale, scale));
+        var longSide = Math.Max(width, height);
+        if (longSide > MaxLongSidePx)
+        {
+            var downscale = (double)MaxLongSidePx / longSide;
+            return (Math.Max(1, (int)Math.Round(width * downscale)), Math.Max(1, (int)Math.Round(height * downscale)));
+        }
+        var pixels = (long)width * height;
+        if (pixels <= 0 || pixels >= MaxPreUpscalePixels) return (width, height);
+        var scale = Math.Min(
+            MaxPreUpscaleFactor,
+            Math.Min(Math.Sqrt((double)MaxPreUpscalePixels / pixels), (double)MaxLongSidePx / longSide));
+        if (scale <= 1.01) return (width, height);
+        return (
+            Math.Clamp((int)Math.Round(width * scale), 1, MaxLongSidePx),
+            Math.Clamp((int)Math.Round(height * scale), 1, MaxLongSidePx));
+    }
+
+    internal static byte[] Encode(BitmapSource source)
+    {
+        var (width, height) = CalculateEncodeSize(source.PixelWidth, source.PixelHeight);
+        var image = VisibleImage.ResizeBicubic(source, width, height);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
         using var stream = new MemoryStream();

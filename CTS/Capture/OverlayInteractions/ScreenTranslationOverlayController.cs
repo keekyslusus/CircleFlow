@@ -41,7 +41,13 @@ internal sealed class ScreenTranslationOverlayController : IDisposable
     private bool _closing;
     private readonly TranslationMemoryProfiler? _profiler;
     private readonly Action _translated;
+    private readonly Canvas? _translatedLayer;
+    private readonly OverlayCoordinateMapper? _mapper;
     private readonly string _profileScope = Guid.NewGuid().ToString("N");
+    private readonly List<TranslatedPatch> _committedPatches = [];
+    private readonly List<TranslatedPatch> _hiddenCommittedPatches = [];
+    private TranslatedPatch? _activeHighResPatch;
+    private TranslatedPatch? _cachedHighResPatch;
     private StateCardVisual? _stateCard;
     private TranslationCardKind _cardKind;
     private CardTransitions.ExitHandle? _pendingCardExit;
@@ -50,6 +56,8 @@ internal sealed class ScreenTranslationOverlayController : IDisposable
     private readonly List<IDisposable> _cardRipples = [];
 
     private enum TranslationCardKind { None, Consent, Failure }
+
+    private sealed record TranslatedPatch(Image Visual, System.Drawing.Rectangle Bounds);
 
     internal ScreenTranslationOverlayController(
         TranslationActionVisual action,
@@ -70,7 +78,9 @@ internal sealed class ScreenTranslationOverlayController : IDisposable
         Image screenshot,
         Action<BitmapSource, string?>? imageChanged = null,
         TranslationMemoryProfiler? profiler = null,
-        Action? translated = null)
+        Action? translated = null,
+        Canvas? translatedLayer = null,
+        OverlayCoordinateMapper? mapper = null)
     {
         _action = action;
         _activityPresenter = activityPresenter;
@@ -93,6 +103,8 @@ internal sealed class ScreenTranslationOverlayController : IDisposable
         _imageChanged = imageChanged;
         _profiler = profiler;
         _translated = translated ?? (() => { });
+        _translatedLayer = translatedLayer;
+        _mapper = mapper;
         _profiler?.Mark("overlay_open", _profileScope);
         _action.Button.Click += OnTranslate;
     }
@@ -104,6 +116,7 @@ internal sealed class ScreenTranslationOverlayController : IDisposable
 
     internal void SetRegion(System.Drawing.Rectangle bounds)
     {
+        CommitCurrentPatches();
         _scopeOriginal = (BitmapSource)_screenshot.Source;
         _region = bounds;
         _cachedImage = null;
@@ -114,6 +127,7 @@ internal sealed class ScreenTranslationOverlayController : IDisposable
 
     internal void CommitVisibleImage()
     {
+        CommitCurrentPatches();
         _scopeOriginal = (BitmapSource)_screenshot.Source;
         _region = null;
         _cachedImage = null;
@@ -141,11 +155,13 @@ internal sealed class ScreenTranslationOverlayController : IDisposable
         _requestId = Guid.Empty;
         SetActionVisual(_strings.ShowOriginal, PluginIcons.ShowOriginalFilled);
         StopLoading();
-        var bounds = _region ?? new System.Drawing.Rectangle(0, 0, _scopeOriginal.PixelWidth, _scopeOriginal.PixelHeight);
+        var bounds = ActiveBounds;
         var scaled = VisibleImage.ReplaceRegion(_scopeOriginal, result.Image, bounds);
+        var patch = CreateHighResPatch(result.Image, bounds);
         _cachedImage = scaled;
+        _cachedHighResPatch = patch;
         _cachedTarget = target;
-        DisplayImage(scaled, _cachedTarget);
+        DisplayImage(scaled, _cachedTarget, bounds, patch);
         _transition(OverlayInteractionMode.TranslationShown);
         _profiler?.Mark("translation_shown", _profileScope);
         _translated();
@@ -213,6 +229,11 @@ internal sealed class ScreenTranslationOverlayController : IDisposable
         if (!_closing) _profiler?.Mark("overlay_closing", _profileScope);
         _closing = true;
         _cachedImage = null;
+        _cachedHighResPatch = null;
+        _activeHighResPatch = null;
+        _committedPatches.Clear();
+        _hiddenCommittedPatches.Clear();
+        _translatedLayer?.Children.Clear();
         _cachedTarget = null;
         _requestedTarget = null;
         if (_requestId != Guid.Empty) _publish(new CancelScreenTranslation(_requestId));
@@ -299,7 +320,7 @@ internal sealed class ScreenTranslationOverlayController : IDisposable
         if (retryTarget is null && _cachedImage is not null && string.Equals(_cachedTarget, target, StringComparison.OrdinalIgnoreCase))
         {
             SetActionVisual(_strings.ShowOriginal, PluginIcons.ShowOriginalFilled);
-            DisplayImage(_cachedImage, _cachedTarget);
+            DisplayImage(_cachedImage, _cachedTarget, ActiveBounds, _cachedHighResPatch);
             _transition(OverlayInteractionMode.TranslationShown);
             _profiler?.Mark("cached_translation_shown", _profileScope);
             return;
@@ -334,6 +355,7 @@ internal sealed class ScreenTranslationOverlayController : IDisposable
         if (_imageShown)
         {
             _imageShown = false;
+            RestoreActivePatchState();
             _screenshot.Source = _scopeOriginal;
             _imageChanged?.Invoke(_scopeOriginal, null);
         }
@@ -455,11 +477,77 @@ internal sealed class ScreenTranslationOverlayController : IDisposable
         if (ReferenceEquals(_activity, activity)) _activity = null;
     }
 
-    private void DisplayImage(BitmapSource image, string? target)
+    private System.Drawing.Rectangle ActiveBounds =>
+        _region ?? new System.Drawing.Rectangle(0, 0, _scopeOriginal.PixelWidth, _scopeOriginal.PixelHeight);
+
+    private void DisplayImage(BitmapSource image, string? target, System.Drawing.Rectangle bounds, TranslatedPatch? highResPatch)
     {
         _screenshot.Source = image;
+        if (_translatedLayer is not null)
+        {
+            RestoreActivePatchState();
+            foreach (var committed in _committedPatches)
+            {
+                if (!committed.Bounds.IntersectsWith(bounds)) continue;
+                committed.Visual.Visibility = Visibility.Collapsed;
+                _hiddenCommittedPatches.Add(committed);
+            }
+            if (highResPatch is not null)
+            {
+                _translatedLayer.Children.Add(highResPatch.Visual);
+                _activeHighResPatch = highResPatch;
+            }
+        }
         _imageShown = true;
         _imageChanged?.Invoke(image, target);
+    }
+
+    // Keep pre-upscaled translated regions uncrushed above the screenshot so zoomed viewing stays sharp.
+    private TranslatedPatch? CreateHighResPatch(BitmapSource rawImage, System.Drawing.Rectangle bounds)
+    {
+        if (_translatedLayer is null || _mapper is null) return null;
+        if (rawImage.PixelWidth <= bounds.Width && rawImage.PixelHeight <= bounds.Height) return null;
+        var rect = _mapper.ToDips(bounds);
+        var patch = new Image
+        {
+            Source = rawImage,
+            Width = rect.Width,
+            Height = rect.Height,
+            Stretch = Stretch.Fill,
+            IsHitTestVisible = false,
+        };
+        RenderOptions.SetBitmapScalingMode(patch, BitmapScalingMode.HighQuality);
+        Canvas.SetLeft(patch, rect.X);
+        Canvas.SetTop(patch, rect.Y);
+        return new TranslatedPatch(patch, bounds);
+    }
+
+    private void RestoreActivePatchState()
+    {
+        if (_translatedLayer is null) return;
+        if (_activeHighResPatch is not null)
+        {
+            _translatedLayer.Children.Remove(_activeHighResPatch.Visual);
+            _activeHighResPatch = null;
+        }
+        foreach (var hidden in _hiddenCommittedPatches) hidden.Visual.Visibility = Visibility.Visible;
+        _hiddenCommittedPatches.Clear();
+    }
+
+    private void CommitCurrentPatches()
+    {
+        if (_translatedLayer is not null)
+        {
+            foreach (var hidden in _hiddenCommittedPatches)
+            {
+                _translatedLayer.Children.Remove(hidden.Visual);
+                _committedPatches.Remove(hidden);
+            }
+            if (_activeHighResPatch is { } active) _committedPatches.Add(active);
+        }
+        _hiddenCommittedPatches.Clear();
+        _activeHighResPatch = null;
+        _cachedHighResPatch = null;
     }
 
     private void SetActionVisual(string name, System.Windows.Media.Geometry geometry)

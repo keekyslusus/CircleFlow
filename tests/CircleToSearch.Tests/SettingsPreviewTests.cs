@@ -1438,18 +1438,38 @@ public sealed class SettingsPreviewTests
         try
         {
             window.Show();
+            Find<RadioButton>(window, "Nav_text").IsChecked = true;
+            time.Advance(400);
             var cloud = Find<CheckBox>(window, "CloudTextRecognition");
+            var ocrLanguageRow = Find<FrameworkElement>(window, "OcrLanguageRow");
             Assert.False(cloud.IsChecked);
+            Assert.Equal(Visibility.Visible, ocrLanguageRow.Visibility);
             cloud.IsChecked = true;
+            time.Advance(400);
             Assert.True(harness.Settings.Snapshot.CloudTextRecognition);
+            Assert.Equal(Visibility.Collapsed, ocrLanguageRow.Visibility);
             Assert.True(SearchSessionOptions.From(harness.Settings.Snapshot,
                 new CircleToSearch.TextRecognition.OcrLanguageCatalog([]),
                 System.Globalization.CultureInfo.InvariantCulture).CloudTextRecognition);
 
             harness.Settings.SetCloudTextRecognition(false).ThrowIfFailed("test update failed");
             Activate(window);
+            time.Advance(400);
             Assert.False(cloud.IsChecked);
+            Assert.Equal(Visibility.Visible, ocrLanguageRow.Visibility);
             Assert.Empty(harness.Notifier.Errors);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void Ocr_language_row_starts_collapsed_when_cloud_text_recognition_is_enabled() => OnSta(_ =>
+    {
+        var window = new TestSettingsWindow(TestSettings.Create(new AppSettings { CloudTextRecognition = true }))
+            .CreateView().Window;
+        try
+        {
+            Assert.Equal(Visibility.Collapsed, Find<FrameworkElement>(window, "OcrLanguageRow").Visibility);
         }
         finally { window.Close(); }
     });

@@ -62,6 +62,90 @@ public sealed class GoogleLensOcrTests
     }
 
     [Fact]
+    public void Reads_all_text_groups_and_zero_null_coordinates()
+    {
+        var payload = ")]}'\n" + JsonSerializer.Serialize(new object[]
+        {
+            new object[]
+            {
+                "fetch_query_formulation_metadata_response",
+                Array.Empty<object>(),
+                new object[]
+                {
+                    new object[]
+                    {
+                        new object[]
+                        {
+                            new object[]
+                            {
+                                Array.Empty<object>(),
+                                new object[]
+                                {
+                                    new object[]
+                                    {
+                                        new object[]
+                                        {
+                                            new object?[] { new[] { 1 }, "First", " ", new object[] { new object?[] { null, 0.2, 0.4, 0.2, null, 1 } } },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        new object[]
+                        {
+                            new object[]
+                            {
+                                Array.Empty<object>(),
+                                new object[]
+                                {
+                                    new object[]
+                                    {
+                                        new object[]
+                                        {
+                                            new object?[] { new[] { 2 }, "Second", "", new object[] { new object?[] { 0.5, 0.8, 0.4, 0.2, 0, 1 } } },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    "en",
+                },
+            },
+        });
+
+        var document = GoogleLensOcrProtocol.ReadDocument(payload, new Size(200, 100), null);
+
+        Assert.NotNull(document);
+        Assert.Equal(["First", "Second"], document.Lines.Select(line => line.Text));
+        Assert.Equal(Rectangle.FromLTRB(0, 10, 40, 30), document.Lines[0].Words[0].BoundsPx);
+    }
+
+    [Fact]
+    public async Task Stream_io_failure_falls_back_to_secondary_recognizer()
+    {
+        var document = new OcrDocument("en", new Size(20, 20), [
+            new OcrLine(0, 0, new Rectangle(0, 0, 5, 5), [new OcrWord(0, 0, 0, "ok", new Rectangle(0, 0, 5, 5))])]);
+        using var http = new HttpClient(new Handler(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri(UploadLocation);
+                return redirect;
+            }
+            throw new HttpIOException(HttpRequestError.ResponseEnded, "connection reset");
+        }));
+        var secondary = new Recognizer(OcrRecognitionOutcome.Success(document));
+        var fallback = new FallbackOcrRecognizer(new GoogleLensOcrRecognizer(http), secondary);
+
+        var outcome = await fallback.RecognizeAsync(Source(20, 20), "en-US", CancellationToken.None);
+
+        Assert.Equal(OcrRecognitionStatus.Success, outcome.Status);
+        Assert.Equal(1, secondary.Calls);
+    }
+
+    [Fact]
     public void Rotated_box_becomes_its_upright_bounds()
     {
         using var box = JsonDocument.Parse(FormattableString.Invariant($"[0.5, 0.5, 0.5, 0.1, {Math.PI / 2}, 1]"));

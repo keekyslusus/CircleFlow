@@ -134,6 +134,7 @@ internal sealed class SelectionOverlayController : IDisposable
         UIElement[] targets =
         [
             _visual.Screenshot,
+            _visual.TranslatedLayer,
             _visual.Sheen,
             _visual.Halo,
             _visual.Accent,
@@ -156,7 +157,7 @@ internal sealed class SelectionOverlayController : IDisposable
     internal void RestoreSelectionVisuals()
     {
         ResetSelectionGesture();
-        UIElement[] targets = [_visual.Screenshot, _visual.Sheen, _visual.Halo, _visual.Accent, _visual.Ink];
+        UIElement[] targets = [_visual.Screenshot, _visual.TranslatedLayer, _visual.Sheen, _visual.Halo, _visual.Accent, _visual.Ink];
         if (!OverlayVisualResources.AnimationsEnabled())
         {
             foreach (var target in targets) target.Opacity = 1;

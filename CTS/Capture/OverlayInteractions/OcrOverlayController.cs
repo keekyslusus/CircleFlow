@@ -12,7 +12,8 @@ internal sealed class OcrOverlayController(
     string? requestedLanguageTag,
     Action<OcrRecognitionOutcome> completed,
     PluginLog? log = null,
-    TranslationMemoryProfiler? profiler = null) : IDisposable
+    TranslationMemoryProfiler? profiler = null,
+    bool languageIndependent = false) : IDisposable
 {
     private CancellationTokenSource _cancellation = new();
     private int _generation;
@@ -64,7 +65,9 @@ internal sealed class OcrOverlayController(
         OcrRecognitionOutcome outcome;
         var entry = ReferenceEquals(image, source) ? _originalCache : _translatedCache;
         var cached = entry is not null && ReferenceEquals(entry.Image, image) &&
-            string.Equals(entry.Language, language, StringComparison.OrdinalIgnoreCase) ? entry.Outcome : null;
+            (languageIndependent || string.Equals(entry.Language, language, StringComparison.OrdinalIgnoreCase))
+            ? entry.Outcome
+            : null;
         try
         {
             outcome = cached ?? await recognizer.RecognizeAsync(image, language, cancellation)

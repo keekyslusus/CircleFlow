@@ -272,6 +272,73 @@ public sealed class GoogleImageTranslationTests
         });
     }
 
+    [Theory]
+    [InlineData(640, 320, 1600, 800)]
+    [InlineData(1920, 1080, 1920, 1080)]
+    [InlineData(2560, 1440, 2560, 1440)]
+    [InlineData(2000, 50, 4096, 102)]
+    [InlineData(5000, 2500, 4096, 2048)]
+    public void Encode_size_pre_upscales_small_regions_within_server_budget(
+        int width, int height, int expectedWidth, int expectedHeight)
+    {
+        var (actualWidth, actualHeight) = GoogleImageTranslationProvider.CalculateEncodeSize(width, height);
+        Assert.Equal(expectedWidth, actualWidth);
+        Assert.Equal(expectedHeight, actualHeight);
+    }
+
+    [Fact]
+    public void Medium_region_pre_upscales_without_exceeding_server_pixel_budget()
+    {
+        var (width, height) = GoogleImageTranslationProvider.CalculateEncodeSize(1000, 600);
+        Assert.True(width > 1000 && height > 600);
+        Assert.True((long)width * height <= 1_905_000);
+    }
+
+    [Fact]
+    public void Encode_writes_pre_upscaled_png_for_small_crop()
+    {
+        var crop = SolidBitmap(120, 60, 240, 180, 120);
+        var png = GoogleImageTranslationProvider.Encode(crop);
+        using var stream = new MemoryStream(png);
+        var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
+        Assert.Equal(300, frame.PixelWidth);
+        Assert.Equal(150, frame.PixelHeight);
+    }
+
+    [Fact]
+    public void Resize_bicubic_clamps_border_pixels_without_dark_halo()
+    {
+        var solid = SolidBitmap(64, 32, 230, 240, 250);
+        var scaled = VisibleImage.ResizeBicubic(solid, 160, 80);
+        var pixels = new byte[160 * 80 * 4];
+        scaled.CopyPixels(pixels, 160 * 4, 0);
+        Assert.Equal(230, pixels[0]);
+        Assert.Equal(240, pixels[1]);
+        Assert.Equal(250, pixels[2]);
+        Assert.Equal(255, pixels[3]);
+        var last = (160 * 80 - 1) * 4;
+        Assert.Equal(230, pixels[last]);
+        Assert.Equal(240, pixels[last + 1]);
+        Assert.Equal(250, pixels[last + 2]);
+        Assert.Equal(255, pixels[last + 3]);
+    }
+
+    private static BitmapSource SolidBitmap(int width, int height, byte b, byte g, byte r)
+    {
+        var stride = width * 4;
+        var pixels = new byte[stride * height];
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            pixels[i] = b;
+            pixels[i + 1] = g;
+            pixels[i + 2] = r;
+            pixels[i + 3] = 255;
+        }
+        var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
     private static string Response(object payload) => ")]}'\n123\n" + JsonSerializer.Serialize(new object[]
     { new object?[] { "wrb.fr", "WqWDPb", JsonSerializer.Serialize(payload) } });
 

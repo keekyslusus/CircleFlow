@@ -52,28 +52,29 @@ internal static class GoogleLensOcrProtocol
         var lines = new List<OcrLine>();
         var wordId = 0;
         // An image without text has a null paragraph group.
-        var groups = text[0];
-        var paragraphs = groups.ValueKind == JsonValueKind.Array && groups.GetArrayLength() > 0 ? groups[0] : groups;
-        foreach (var paragraph in Items(paragraphs))
+        foreach (var group in Items(text[0]))
         {
-            foreach (var sourceLine in Items(Item(paragraph, 1)))
+            foreach (var paragraph in Items(group))
             {
-                var lineId = lines.Count;
-                var words = new List<OcrWord>();
-                foreach (var sourceWord in Items(Item(sourceLine, 0)))
+                foreach (var sourceLine in Items(Item(paragraph, 1)))
                 {
-                    var wordText = Item(sourceWord, 1).GetString();
-                    if (string.IsNullOrWhiteSpace(wordText)) continue;
-                    var bounds = ReadBounds(Item(Item(sourceWord, 3), 0), pixelSize);
-                    if (bounds.Width <= 0 || bounds.Height <= 0) continue;
-                    var separator = Item(sourceWord, 2) is { ValueKind: JsonValueKind.String } value
-                        ? value.GetString()!
-                        : string.Empty;
-                    words.Add(new OcrWord(wordId, lineId, wordId, wordText, bounds, separator));
-                    wordId++;
+                    var lineId = lines.Count;
+                    var words = new List<OcrWord>();
+                    foreach (var sourceWord in Items(Item(sourceLine, 0)))
+                    {
+                        var wordText = Item(sourceWord, 1).GetString();
+                        if (string.IsNullOrWhiteSpace(wordText)) continue;
+                        var bounds = ReadBounds(Item(Item(sourceWord, 3), 0), pixelSize);
+                        if (bounds.Width <= 0 || bounds.Height <= 0) continue;
+                        var separator = Item(sourceWord, 2) is { ValueKind: JsonValueKind.String } value
+                            ? value.GetString()!
+                            : string.Empty;
+                        words.Add(new OcrWord(wordId, lineId, wordId, wordText, bounds, separator));
+                        wordId++;
+                    }
+                    if (words.Count == 0) continue;
+                    lines.Add(new OcrLine(lineId, lineId, words.Select(word => word.BoundsPx).Aggregate(Rectangle.Union), words));
                 }
-                if (words.Count == 0) continue;
-                lines.Add(new OcrLine(lineId, lineId, words.Select(word => word.BoundsPx).Aggregate(Rectangle.Union), words));
             }
         }
         if (lines.Count == 0) return null;
@@ -86,10 +87,10 @@ internal static class GoogleLensOcrProtocol
     // Boxes are [center x, center y, width, height, rotation in radians] relative to the image size.
     internal static Rectangle ReadBounds(JsonElement box, Size pixelSize)
     {
-        var centerX = Item(box, 0).GetDouble() * pixelSize.Width;
-        var centerY = Item(box, 1).GetDouble() * pixelSize.Height;
-        var width = Item(box, 2).GetDouble() * pixelSize.Width;
-        var height = Item(box, 3).GetDouble() * pixelSize.Height;
+        var centerX = Number(box, 0) * pixelSize.Width;
+        var centerY = Number(box, 1) * pixelSize.Height;
+        var width = Number(box, 2) * pixelSize.Width;
+        var height = Number(box, 3) * pixelSize.Height;
         var rotation = box.GetArrayLength() > 4 && box[4].ValueKind == JsonValueKind.Number ? box[4].GetDouble() : 0;
         var cos = Math.Abs(Math.Cos(rotation));
         var sin = Math.Abs(Math.Sin(rotation));
@@ -101,6 +102,14 @@ internal static class GoogleLensOcrProtocol
         var bottom = Math.Clamp((int)Math.Ceiling(centerY + halfHeight), top, pixelSize.Height);
         return Rectangle.FromLTRB(left, top, right, bottom);
     }
+
+    private static double Number(JsonElement array, int index) =>
+        Item(array, index) switch
+        {
+            { ValueKind: JsonValueKind.Number } element => element.GetDouble(),
+            { ValueKind: JsonValueKind.Null } => 0,
+            _ => throw new InvalidDataException("Lens text response has an unexpected shape."),
+        };
 
     private static JsonElement Item(JsonElement array, int index)
     {
