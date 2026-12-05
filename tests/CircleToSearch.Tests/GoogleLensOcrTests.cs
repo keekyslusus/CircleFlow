@@ -240,6 +240,17 @@ public sealed class GoogleLensOcrTests
     }
 
     [Theory]
+    [InlineData(1920, 1080, 90)]
+    [InlineData(2560, 1440, 90)]
+    [InlineData(3440, 1440, 90)]
+    [InlineData(3840, 2160, 80)]
+    [InlineData(2160, 3840, 80)]
+    public void High_resolution_screens_use_lower_jpeg_quality(int width, int height, int expectedQuality)
+    {
+        Assert.Equal(expectedQuality, GoogleLensOcrRecognizer.SelectJpegQuality(width, height));
+    }
+
+    [Theory]
     [InlineData(OcrRecognitionStatus.Failed, true)]
     [InlineData(OcrRecognitionStatus.PlatformUnavailable, true)]
     [InlineData(OcrRecognitionStatus.Success, false)]

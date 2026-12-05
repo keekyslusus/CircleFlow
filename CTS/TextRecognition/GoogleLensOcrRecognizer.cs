@@ -13,7 +13,9 @@ namespace CircleToSearch.TextRecognition;
 public sealed class GoogleLensOcrRecognizer(HttpClient http, PluginLog? log = null) : IOcrRecognizer
 {
     private const int MaxLongSidePx = 3840;
-    private const int JpegQuality = 90;
+    private const int StandardJpegQuality = 90;
+    private const int HighResolutionJpegQuality = 80;
+    private const long HighResolutionPixelThreshold = 6_000_000;
     private const int MaxResponseBytes = 4 * 1024 * 1024;
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(20);
     private const string UserAgent =
@@ -91,6 +93,9 @@ public sealed class GoogleLensOcrRecognizer(HttpClient http, PluginLog? log = nu
         return System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
+    internal static int SelectJpegQuality(int width, int height) =>
+        (long)width * height >= HighResolutionPixelThreshold ? HighResolutionJpegQuality : StandardJpegQuality;
+
     internal static byte[] Encode(BitmapSource source)
     {
         BitmapSource image = source;
@@ -102,7 +107,7 @@ public sealed class GoogleLensOcrRecognizer(HttpClient http, PluginLog? log = nu
         }
         if (image.Format != PixelFormats.Bgr24 && image.Format != PixelFormats.Bgr32)
             image = new FormatConvertedBitmap(image, PixelFormats.Bgr24, null, 0);
-        var encoder = new JpegBitmapEncoder { QualityLevel = JpegQuality };
+        var encoder = new JpegBitmapEncoder { QualityLevel = SelectJpegQuality(image.PixelWidth, image.PixelHeight) };
         encoder.Frames.Add(BitmapFrame.Create(image));
         using var output = new MemoryStream();
         encoder.Save(output);
