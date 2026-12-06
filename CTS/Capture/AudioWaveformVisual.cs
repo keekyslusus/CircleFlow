@@ -18,6 +18,7 @@ public sealed class AudioWaveformVisual : FrameworkElement, IDisposable
 
     private readonly Stopwatch _clock = new();
     private readonly AudioWaveformDynamics _dynamics = new();
+    private SolidColorBrush? _brush;
     private TimeSpan _previousRenderTime;
     private bool _rendering;
 
@@ -32,6 +33,7 @@ public sealed class AudioWaveformVisual : FrameworkElement, IDisposable
 
     public void Start()
     {
+        _brush = Frozen(SystemAccentColor.Read());
         if (_rendering)
         {
             InvalidateVisual();
@@ -71,7 +73,7 @@ public sealed class AudioWaveformVisual : FrameworkElement, IDisposable
     protected override void OnRender(DrawingContext drawingContext)
     {
         base.OnRender(drawingContext);
-        var brush = Frozen(SystemAccentColor.Read());
+        var brush = _brush ??= Frozen(SystemAccentColor.Read());
         var centerY = RenderSize.Height / 2;
         var time = _clock.Elapsed.TotalSeconds;
         var animationsEnabled = OverlayVisualResources.AnimationsEnabled();

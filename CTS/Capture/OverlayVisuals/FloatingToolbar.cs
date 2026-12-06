@@ -134,7 +134,7 @@ public sealed class FloatingToolbar
             IsEnabled = false,
             Opacity = DisabledSendOpacity,
         };
-        OverlayVisualResources.ApplyButtonTemplate(send, ActionRadius, _palette.AccentHover, _palette.OnAccent);
+        OverlayVisualResources.ApplyButtonTemplate(send, ActionRadius, _palette.AccentHover, _palette.OnAccent, _palette.Accent);
         AutomationProperties.SetName(send, sendLabel);
         input.TextChanged += (_, _) =>
         {
@@ -213,7 +213,7 @@ public sealed class FloatingToolbar
             FontSize = PluginTypography.Body,
             FontWeight = FontWeights.Medium,
         };
-        OverlayVisualResources.ApplyButtonTemplate(button, ActionRadius, _palette.ButtonHover, _palette.Text);
+        OverlayVisualResources.ApplyButtonTemplate(button, ActionRadius, _palette.ButtonHover, _palette.Text, _palette.Accent);
         AutomationProperties.SetName(button, label);
         _actions.Children.Add(button);
         SetActionContent(button, label, icon);

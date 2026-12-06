@@ -59,7 +59,7 @@ internal static class MusicOverlayVisualFactory
                 palette.MusicButton.Surface.A == 0xF0 ? 0.3 : 0.35),
         };
         OverlayVisualResources.ApplyButtonTemplate(
-            button, 22, palette.MusicButton.Hover, palette.MusicButton.Foreground);
+            button, 22, palette.MusicButton.Hover, palette.MusicButton.Foreground, palette.Roles.Primary);
         AutomationProperties.SetName(button, strings.MusicRecognitionAction);
         OverlayShortcuts.MusicRecognition.AttachHint(button, strings);
 

@@ -143,7 +143,8 @@ internal sealed class PinterestOverlayVisual : IOverlayWidgetVisual
             palette.MutedText,
             palette.SecondaryContainer,
             palette.OnSecondaryContainer,
-            12);
+            12,
+            palette.Primary);
         close.VerticalAlignment = VerticalAlignment.Top;
         close.Click += (_, e) =>
         {
@@ -158,7 +159,8 @@ internal sealed class PinterestOverlayVisual : IOverlayWidgetVisual
             palette.MutedText,
             palette.SecondaryContainer,
             palette.OnSecondaryContainer,
-            12);
+            12,
+            palette.Primary);
         _back.VerticalAlignment = VerticalAlignment.Top;
         _back.Visibility = Visibility.Collapsed;
         _back.Click += (_, e) =>
@@ -405,8 +407,9 @@ internal sealed class PinterestOverlayVisual : IOverlayWidgetVisual
             Background = OverlayVisualResources.Frozen(PluginPalette.Transparent),
             VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Hand,
         };
+        var primary = PluginPalette.For(_light).Card.Primary;
         OverlayVisualResources.ApplyButtonTemplate(button, radius, PluginPalette.Transparent,
-            PluginPalette.For(_light).Card.Primary);
+            primary, primary);
         AutomationProperties.SetName(button, name);
         return button;
     }

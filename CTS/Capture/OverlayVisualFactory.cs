@@ -57,6 +57,7 @@ public static class OverlayVisualFactory
         var debug = DebugOverlayVisualFactory.Create(lightTheme, strings);
         var actions = ActionTrayVisualFactory.Create(
             palette.SelectionChip,
+            palette.Roles.Primary,
             strings,
             provider,
             music,

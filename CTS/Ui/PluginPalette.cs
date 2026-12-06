@@ -70,11 +70,46 @@ internal static class PluginPalette
         HoverOverlay: Color.FromArgb(0x0D, 0x20, 0x21, 0x24),
         ShadowOpacity: 0.12);
 
-    public static PluginThemePalette For(bool lightTheme) => lightTheme ? Light : Dark;
+    private static volatile DynamicThemeCache? _darkCache;
+    private static volatile DynamicThemeCache? _lightCache;
+
+    public static PluginThemePalette For(bool lightTheme)
+    {
+        var accent = SystemAccentColor.ReadRoles(lightTheme);
+        var cached = lightTheme ? _lightCache : _darkCache;
+        if (cached is not null && cached.Accent == accent) return cached.Palette;
+        var palette = lightTheme
+            ? BuildLight(WithAccent(LightRoles, accent))
+            : BuildDark(WithAccent(DarkRoles, accent));
+        var entry = new DynamicThemeCache(accent, palette);
+        if (lightTheme) _lightCache = entry;
+        else _darkCache = entry;
+        return palette;
+    }
+
+    internal static PluginThemePalette For(bool lightTheme, Color accentSeed)
+    {
+        var accent = SystemAccentColor.RolesFrom(accentSeed, lightTheme);
+        return lightTheme
+            ? BuildLight(WithAccent(LightRoles, accent))
+            : BuildDark(WithAccent(DarkRoles, accent));
+    }
+
+    private static PluginThemePalette StaticFor(bool lightTheme) => lightTheme ? Light : Dark;
+
+    private static ColorRoles WithAccent(ColorRoles baseRoles, AccentRoles accent) => baseRoles with
+    {
+        Primary = accent.Primary,
+        OnPrimary = accent.OnPrimary,
+        PrimaryContainer = accent.PrimaryContainer,
+        OnPrimaryContainer = accent.OnPrimaryContainer,
+        SecondaryContainer = accent.SecondaryContainer,
+        OnSecondaryContainer = accent.OnSecondaryContainer,
+    };
 
     internal static SettingsPalette Settings(bool lightTheme)
     {
-        var theme = For(lightTheme);
+        var theme = StaticFor(lightTheme);
         var roles = theme.Roles;
         var paper = roles.Background;
         var surface = lightTheme ? roles.Dock with { A = 255 } : roles.Surface;
@@ -101,7 +136,7 @@ internal static class PluginPalette
 
     internal static OnboardingPalette Onboarding(bool lightTheme)
     {
-        var theme = For(lightTheme);
+        var theme = StaticFor(lightTheme);
         return new OnboardingPalette(
             InactiveStep: WithAlpha(theme.Roles.OnSurface, 0.25),
             OnAccent: theme.Roles.OnPrimary,
@@ -153,7 +188,6 @@ internal static class PluginPalette
     public static Color ListeningText { get; } = Color.FromRgb(0xF4, 0xF5, 0xF8);
     public static Color ListeningTextOnLightBackdrop { get; } = Color.FromRgb(0x1F, 0x20, 0x23);
     public static Color ListeningShadowOnLightBackdrop { get; } = Colors.White;
-    public static Color SceneRippleAudio { get; } = Color.FromRgb(0xC5, 0x9B, 0xFF);
 
     // The sample screens show some other app, so they keep the same colors in both themes.
     internal static OnboardingScreenPalette OnboardingScreen { get; } = new(
@@ -169,69 +203,75 @@ internal static class PluginPalette
     public static Color WithAlpha(Color color, double alpha) =>
         Color.FromArgb((byte)Math.Round(255 * alpha), color.R, color.G, color.B);
 
-    private static PluginThemePalette Dark { get; } = new(
-        Roles: DarkRoles,
-        SearchBrowserScrollbarThumb: DarkRoles.OnBackground with { A = 0xA6 },
+    private static PluginThemePalette Dark { get; } = BuildDark(DarkRoles);
+
+    private static PluginThemePalette Light { get; } = BuildLight(LightRoles);
+
+    private static PluginThemePalette BuildDark(ColorRoles roles) => new(
+        Roles: roles,
+        SearchBrowserScrollbarThumb: roles.OnBackground with { A = 0xA6 },
         SelectionChip: new SelectionChipPalette(
-            Surface: DarkRoles.Dock,
-            Label: DarkRoles.OnDock,
-            Hint: DarkRoles.OnDockVariant,
-            Icon: DarkRoles.OnDock,
+            Surface: roles.Dock,
+            Label: roles.OnDock,
+            Hint: roles.OnDockVariant,
+            Icon: roles.OnDock,
             KeycapBackground: Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF),
             KeycapBorder: Color.FromArgb(0x29, 0xFF, 0xFF, 0xFF),
             KeycapText: Color.FromRgb(0xE8, 0xEA, 0xED),
             Divider: Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF),
-            NeutralOutline: DarkRoles.DockOutline,
+            NeutralOutline: roles.DockOutline,
             ShadowDepth: 6,
-            ShadowOpacity: DarkRoles.ShadowOpacity),
-        MusicButton: MusicButtonFrom(DarkRoles),
+            ShadowOpacity: roles.ShadowOpacity),
+        MusicButton: MusicButtonFrom(roles),
         Provider: ProviderFrom(
-            DarkRoles,
+            roles,
             trace: Color.FromRgb(0xE5, 0xE8, 0xFF),
             qwant: Color.FromRgb(0xE8, 0xEA, 0xED),
             neutral: Color.FromRgb(0xBD, 0xC1, 0xC6)),
-        Card: CardFrom(DarkRoles),
-        Toast: ToastFrom(DarkRoles),
-        TextInteraction: TextInteractionFrom(DarkRoles),
+        Card: CardFrom(roles),
+        Toast: ToastFrom(roles),
+        TextInteraction: TextInteractionFrom(roles),
         FloatingToolbar: FloatingToolbarFrom(
-            DarkRoles,
+            roles,
             border: Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF),
             divider: Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF),
             tagHighlightAlpha: 0.35,
-            shadowOpacity: DarkRoles.ShadowOpacity),
-        Translation: TranslationFrom(DarkRoles));
+            shadowOpacity: roles.ShadowOpacity),
+        Translation: TranslationFrom(roles));
 
-    private static PluginThemePalette Light { get; } = new(
-        Roles: LightRoles,
-        SearchBrowserScrollbarThumb: LightRoles.OnBackground with { A = 0x8F },
+    private static PluginThemePalette BuildLight(ColorRoles roles) => new(
+        Roles: roles,
+        SearchBrowserScrollbarThumb: roles.OnBackground with { A = 0x8F },
         SelectionChip: new SelectionChipPalette(
-            Surface: LightRoles.Dock,
+            Surface: roles.Dock,
             Label: Color.FromRgb(0x1F, 0x20, 0x23),
-            Hint: LightRoles.OnDockVariant,
-            Icon: LightRoles.OnDock,
+            Hint: roles.OnDockVariant,
+            Icon: roles.OnDock,
             KeycapBackground: Color.FromArgb(0x0D, 0x20, 0x21, 0x24),
             KeycapBorder: Color.FromArgb(0x24, 0x20, 0x21, 0x24),
             KeycapText: Color.FromRgb(0x3C, 0x40, 0x43),
             Divider: Color.FromArgb(0x29, 0x20, 0x21, 0x24),
-            NeutralOutline: LightRoles.DockOutline,
+            NeutralOutline: roles.DockOutline,
             ShadowDepth: 8,
             ShadowOpacity: 0.3),
-        MusicButton: MusicButtonFrom(LightRoles),
+        MusicButton: MusicButtonFrom(roles),
         Provider: ProviderFrom(
-            LightRoles,
+            roles,
             trace: Color.FromRgb(0x45, 0x4A, 0x75),
             qwant: Color.FromRgb(0x28, 0x2B, 0x2F),
-            neutral: LightRoles.OnDockVariant),
-        Card: CardFrom(LightRoles),
-        Toast: ToastFrom(LightRoles),
-        TextInteraction: TextInteractionFrom(LightRoles),
+            neutral: roles.OnDockVariant),
+        Card: CardFrom(roles),
+        Toast: ToastFrom(roles),
+        TextInteraction: TextInteractionFrom(roles),
         FloatingToolbar: FloatingToolbarFrom(
-            LightRoles,
+            roles,
             border: Color.FromArgb(0x1A, 0x20, 0x21, 0x24),
             divider: Color.FromArgb(0x1F, 0x20, 0x21, 0x24),
             tagHighlightAlpha: 0.25,
             shadowOpacity: 0.14),
-        Translation: TranslationFrom(LightRoles));
+        Translation: TranslationFrom(roles));
+
+    private sealed record DynamicThemeCache(AccentRoles Accent, PluginThemePalette Palette);
 
     private static Color DockHover(ColorRoles roles) => Composite(roles.Dock, roles.HoverOverlay);
 

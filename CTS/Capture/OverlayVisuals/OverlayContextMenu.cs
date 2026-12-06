@@ -166,7 +166,7 @@ internal sealed class OverlayContextMenu : IDisposable
             Cursor = Cursors.Hand,
             FontFamily = PluginTypography.Font,
         };
-        OverlayVisualResources.ApplyButtonTemplate(button, 12, _roles.SecondaryContainer, _roles.OnSecondaryContainer);
+        OverlayVisualResources.ApplyButtonTemplate(button, 12, _roles.SecondaryContainer, _roles.OnSecondaryContainer, _roles.Primary);
         AutomationProperties.SetName(button, item.Title);
         button.Click += (_, e) =>
         {

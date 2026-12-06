@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Shapes;
 using CircleToSearch.Links;
 using CircleToSearch.Search;
@@ -22,7 +23,8 @@ internal sealed class TextSelectionOverlayController : IDisposable
     private readonly Func<string> _selectedProviderId;
     private readonly Action<IOverlayCommand> _publish;
     private readonly UiStrings _strings;
-    private readonly bool _lightTheme;
+    private readonly Brush _hoverHighlight;
+    private readonly Brush _selectionHighlight;
     private readonly Action<bool>? _textHoverChanged;
     private readonly Func<Rect, Rect> _toViewport;
     private readonly Func<bool> _canInteract;
@@ -65,7 +67,9 @@ internal sealed class TextSelectionOverlayController : IDisposable
         _selectedProviderId = selectedProviderId;
         _publish = publish;
         _strings = strings;
-        _lightTheme = lightTheme;
+        var textInteraction = PluginPalette.For(lightTheme).TextInteraction;
+        _hoverHighlight = OverlayVisualResources.Frozen(textInteraction.Hover);
+        _selectionHighlight = OverlayVisualResources.Frozen(textInteraction.Selection);
         _textHoverChanged = textHoverChanged;
         _toViewport = toViewport ?? (rect => rect);
         _canInteract = canInteract ?? (() => true);
@@ -303,9 +307,7 @@ internal sealed class TextSelectionOverlayController : IDisposable
     private void RenderHighlights(IReadOnlyList<GdiRectangle> rectangles, bool hover)
     {
         _visual.HighlightLayer.Children.Clear();
-        var color = hover
-            ? PluginPalette.For(_lightTheme).TextInteraction.Hover
-            : PluginPalette.For(_lightTheme).TextInteraction.Selection;
+        var fill = hover ? _hoverHighlight : _selectionHighlight;
         foreach (var bounds in rectangles)
         {
             var dips = _mapper.ToDips(bounds);
@@ -313,7 +315,7 @@ internal sealed class TextSelectionOverlayController : IDisposable
             {
                 Width = dips.Width,
                 Height = dips.Height,
-                Fill = OverlayVisualResources.Frozen(color),
+                Fill = fill,
                 RadiusX = 2,
                 RadiusY = 2,
             };

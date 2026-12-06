@@ -116,7 +116,7 @@ internal sealed class SearchBrowserWindowView
         _titleText.Foreground = Frozen(palette.Roles.OnBackground);
         _closeButton.Background = background;
         _closeButton.Foreground = Frozen(palette.Roles.OnBackground);
-        _closeButton.BorderBrush = Frozen(SystemAccentColor.Read());
+        _closeButton.BorderBrush = Frozen(palette.Roles.Primary);
         ApplyWindowChromeTheme(Window, lightTheme);
     }
 

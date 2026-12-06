@@ -49,7 +49,7 @@ public sealed class PromptAttachmentChip
             Cursor = Cursors.Hand,
             Visibility = Visibility.Collapsed,
         };
-        OverlayVisualResources.ApplyButtonTemplate(Root, ChipHeight / 2, palette.ButtonHover, palette.Text);
+        OverlayVisualResources.ApplyButtonTemplate(Root, ChipHeight / 2, palette.ButtonHover, palette.Text, palette.Accent);
     }
 
     internal Button Root { get; }

@@ -14,13 +14,14 @@ internal static class ActionTrayVisualFactory
 
     internal static ActionTrayVisual Create(
         SelectionChipPalette palette,
+        Color accent,
         UiStrings strings,
         ProviderMenuVisual? provider,
         MusicOverlayVisual music,
         TranslationActionVisual translation)
     {
         var lift = new TranslateTransform();
-        var (chip, prompt, hint) = CreateChip(palette, strings);
+        var (chip, prompt, hint) = CreateChip(palette, accent, strings);
         var tray = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -36,7 +37,10 @@ internal static class ActionTrayVisualFactory
         return new ActionTrayVisual(tray, chip, lift) { Prompt = prompt, Hint = hint };
     }
 
-    private static (Border Chip, TextBlock Prompt, SelectionHintVisual Hint) CreateChip(SelectionChipPalette palette, UiStrings strings)
+    private static (Border Chip, TextBlock Prompt, SelectionHintVisual Hint) CreateChip(
+        SelectionChipPalette palette,
+        Color accent,
+        UiStrings strings)
     {
         var icon = new Path
         {
@@ -83,7 +87,8 @@ internal static class ActionTrayVisualFactory
             hintAction,
             OverlayVisualResources.Frozen(palette.KeycapBackground),
             OverlayVisualResources.Frozen(palette.KeycapBorder),
-            OverlayVisualResources.Frozen(palette.KeycapText));
+            OverlayVisualResources.Frozen(palette.KeycapText),
+            accent);
         SelectionHintVisualPresenter.Show(hint, SelectionHint.EscapeCancel, strings, animate: false);
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -93,7 +98,7 @@ internal static class ActionTrayVisualFactory
         row.Children.Add(hintContent);
 
         var background = OverlayVisualResources.Frozen(palette.Surface);
-        var outline = ChipOutlineBrush(palette);
+        var outline = OverlayVisualResources.Frozen(palette.NeutralOutline);
         var shadow = new Border
         {
             Background = background,
@@ -135,9 +140,4 @@ internal static class ActionTrayVisualFactory
         chip.SizeChanged += (_, _) => UpdateRadius();
         return (chip, label, hint);
     }
-
-    private static Brush ChipOutlineBrush(SelectionChipPalette palette) =>
-        SystemParameters.HighContrast
-            ? OverlayVisualResources.Frozen(palette.NeutralOutline)
-            : OverlayVisualResources.Frozen(SystemAccentColor.Read());
 }

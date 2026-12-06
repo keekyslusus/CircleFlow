@@ -53,7 +53,8 @@ internal static class StateCardVisualFactory
             palette.MutedText,
             palette.SecondaryContainer,
             palette.OnSecondaryContainer,
-            iconSize: 12);
+            iconSize: 12,
+            focusColor: palette.Primary);
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.VerticalAlignment = VerticalAlignment.Top;
         close.Margin = new Thickness(0, -4, -6, 0);
@@ -171,7 +172,7 @@ internal static class StateCardVisualFactory
             Cursor = Cursors.Hand,
         };
         OverlayVisualResources.ApplyButtonTemplate(
-            button, 17, palette.SecondaryContainer, palette.OnSecondaryContainer);
+            button, 17, palette.SecondaryContainer, palette.OnSecondaryContainer, palette.Primary);
         AutomationProperties.SetName(button, label);
         return button;
     }

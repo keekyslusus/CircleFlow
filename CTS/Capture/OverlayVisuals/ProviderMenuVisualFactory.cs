@@ -21,7 +21,8 @@ internal static class ProviderMenuVisualFactory
         if (providers.Count == 0) return null;
         var selected = providers.First(provider =>
             string.Equals(provider.Id, selectedProviderId, StringComparison.OrdinalIgnoreCase));
-        var palette = PluginPalette.For(lightTheme).Provider;
+        var theme = PluginPalette.For(lightTheme);
+        var palette = theme.Provider;
         var content = new ContentControl
         {
             Content = ProviderVisualCatalog.Create(selected, strings, lightTheme),
@@ -68,7 +69,7 @@ internal static class ProviderMenuVisualFactory
                 palette.Surface.A == 0xF0 ? 8 : 6,
                 palette.Surface.A == 0xF0 ? 0.3 : 0.35),
         };
-        OverlayVisualResources.ApplyButtonTemplate(button, 22, palette.Hover, palette.Text);
+        OverlayVisualResources.ApplyButtonTemplate(button, 22, palette.Hover, palette.Text, theme.Roles.Primary);
         AutomationProperties.SetName(button, strings.SelectSearchProvider(selected.DisplayName));
         if (providers.Count > 1) OverlayShortcuts.ProviderMenu.AttachHint(button, strings);
 
@@ -116,7 +117,8 @@ internal static class ProviderMenuVisualFactory
         bool lightTheme,
         UiStrings strings)
     {
-        var palette = PluginPalette.For(lightTheme).Provider;
+        var theme = PluginPalette.For(lightTheme);
+        var palette = theme.Provider;
         foreach (var descriptor in providers.Where(provider =>
                      !string.Equals(provider.Id, selectedProviderId, StringComparison.OrdinalIgnoreCase)))
         {
@@ -135,7 +137,7 @@ internal static class ProviderMenuVisualFactory
                 ToolTip = descriptor.DisplayName,
                 FontFamily = PluginTypography.Font,
             };
-            OverlayVisualResources.ApplyButtonTemplate(item, 12, palette.MenuHover, palette.MenuHoverText);
+            OverlayVisualResources.ApplyButtonTemplate(item, 12, palette.MenuHover, palette.MenuHoverText, theme.Roles.Primary);
             AutomationProperties.SetName(item, descriptor.DisplayName);
             panel.Children.Add(item);
         }

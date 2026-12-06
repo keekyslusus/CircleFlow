@@ -12,7 +12,8 @@ internal static class TextTranslationVisualFactory
 {
     internal static TranslationActionVisual CreateTranslationAction(bool lightTheme, UiStrings strings)
     {
-        var palette = PluginPalette.For(lightTheme).Translation;
+        var theme = PluginPalette.For(lightTheme);
+        var palette = theme.Translation;
         var icon = new Path
         {
             Data = PluginIcons.TranslateFilled,
@@ -55,7 +56,7 @@ internal static class TextTranslationVisualFactory
                 palette.Surface.A == 0xF0 ? 8 : 6,
                 palette.Surface.A == 0xF0 ? 0.3 : 0.35),
         };
-        OverlayVisualResources.ApplyButtonTemplate(button, 22, palette.Hover, palette.Text);
+        OverlayVisualResources.ApplyButtonTemplate(button, 22, palette.Hover, palette.Text, theme.Roles.Primary);
         AutomationProperties.SetName(button, strings.Translate);
         OverlayShortcuts.ScreenTranslation.AttachHint(button, strings);
         return new TranslationActionVisual(button, icon, loading);

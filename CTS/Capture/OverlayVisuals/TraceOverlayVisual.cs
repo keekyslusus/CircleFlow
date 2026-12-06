@@ -126,7 +126,7 @@ internal sealed class TraceOverlayVisual : IOverlayWidgetVisual
                 Cursor = Cursors.Hand, ToolTip = _strings.TraceOpen,
             };
             OverlayVisualResources.ApplyButtonTemplate(openButton, 24,
-                PluginPalette.Transparent, palette.Primary);
+                PluginPalette.Transparent, palette.Primary, palette.Primary);
             AutomationProperties.SetName(openButton, $"{_strings.TraceOpen}: {match.Title}");
             openButton.Click += (_, e) => { if (_host.IsActive) _open(new Uri(match.AnilistUrl)); e.Handled = true; };
             content.Children.Add(openButton);
@@ -137,7 +137,8 @@ internal sealed class TraceOverlayVisual : IOverlayWidgetVisual
                 palette.MutedText,
                 palette.SecondaryContainer,
                 palette.OnSecondaryContainer,
-                12);
+                12,
+                palette.Primary);
             _copy = copy;
             OverlayShortcuts.Copy.AttachHint(copy, _strings);
             var copyIcon = copy.Content;
@@ -167,7 +168,8 @@ internal sealed class TraceOverlayVisual : IOverlayWidgetVisual
                 palette.MutedText,
                 palette.SecondaryContainer,
                 palette.OnSecondaryContainer,
-                12);
+                12,
+                palette.Primary);
             close.Click += (_, e) =>
             {
                 e.Handled = true;

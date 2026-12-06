@@ -127,7 +127,7 @@ internal static class DebugOverlayVisualFactory
             Cursor = Cursors.Hand,
         };
         OverlayVisualResources.ApplyButtonTemplate(
-            button, 6, palette.SecondaryContainer, palette.OnSecondaryContainer);
+            button, 6, palette.SecondaryContainer, palette.OnSecondaryContainer, palette.Primary);
         AutomationProperties.SetName(button, label);
         return button;
     }

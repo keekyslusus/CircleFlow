@@ -25,7 +25,7 @@ internal static class MusicOverlayVisualPresenter
         bool animationsEnabled)
     {
         var theme = PluginPalette.For(lightTheme);
-        var accent = SystemAccentColor.Read();
+        var accent = theme.Roles.Primary;
         var background = listening
             ? PluginPalette.Composite(theme.MusicButton.Surface, PluginPalette.WithAlpha(accent, 0.16))
             : theme.MusicButton.Surface;

@@ -58,6 +58,44 @@ public sealed class SystemAccentColorTests
         Assert.Equal(0x70, pastel.A);
     }
 
+    [Fact]
+    public void Accent_roles_match_material_hct_tones_in_dark_and_light_themes()
+    {
+        var seed = Color.FromRgb(0x00, 0x78, 0xD4);
+        var dark = SystemAccentColor.RolesFrom(seed, lightTheme: false);
+        var light = SystemAccentColor.RolesFrom(seed, lightTheme: true);
+
+        Assert.Equal(SystemAccentColor.ToPastel(seed), dark.Primary);
+        Assert.InRange(HctColorConverter.ToneOf(dark.OnPrimary), 19.5, 20.5);
+        Assert.InRange(HctColorConverter.ToneOf(dark.PrimaryContainer), 29.5, 30.5);
+        Assert.InRange(HctColorConverter.ToneOf(dark.OnPrimaryContainer), 89.5, 90.5);
+        Assert.InRange(HctColorConverter.ToneOf(dark.SecondaryContainer), 29.5, 30.5);
+        Assert.InRange(HctColorConverter.ToneOf(dark.OnSecondaryContainer), 89.5, 90.5);
+        Assert.InRange(HctColorConverter.ToneOf(light.Primary), 39.5, 40.5);
+        Assert.Equal(Colors.White, light.OnPrimary);
+        Assert.InRange(HctColorConverter.ToneOf(light.PrimaryContainer), 89.5, 90.5);
+        Assert.InRange(HctColorConverter.ToneOf(light.OnPrimaryContainer), 9.5, 10.5);
+        Assert.InRange(HctColorConverter.ToneOf(light.SecondaryContainer), 89.5, 90.5);
+        Assert.InRange(HctColorConverter.ToneOf(light.OnSecondaryContainer), 9.5, 10.5);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Accent_roles_stay_opaque_for_translucent_seeds(bool lightTheme)
+    {
+        var roles = SystemAccentColor.RolesFrom(Color.FromArgb(0x40, 0x42, 0x85, 0xF4), lightTheme);
+
+        Assert.All(
+            new[]
+            {
+                roles.Primary, roles.OnPrimary,
+                roles.PrimaryContainer, roles.OnPrimaryContainer,
+                roles.SecondaryContainer, roles.OnSecondaryContainer,
+            },
+            color => Assert.Equal(255, color.A));
+    }
+
     // The raw accent is too saturated for overlay UI; every other route to it would skip the pastel conversion.
     [Fact]
     public void Production_ui_reads_the_accent_only_through_the_pastel_conversion()

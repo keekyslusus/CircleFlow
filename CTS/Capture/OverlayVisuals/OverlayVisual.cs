@@ -66,7 +66,8 @@ public sealed record SelectionHintVisual(
     TextBlock Action,
     Brush KeycapBackground,
     Brush KeycapBorder,
-    Brush KeycapText);
+    Brush KeycapText,
+    Color? Accent = null);
 
 public sealed record TextSelectionVisual(
     Canvas HighlightLayer,

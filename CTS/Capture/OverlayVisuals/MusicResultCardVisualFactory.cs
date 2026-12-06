@@ -88,7 +88,7 @@ internal static class MusicResultCardVisualFactory
                 Cursor = Cursors.Hand,
                 ToolTip = strings.OpenInShazam,
             };
-            OverlayVisualResources.ApplyButtonTemplate(open, 24, PluginPalette.Transparent, palette.Primary);
+            OverlayVisualResources.ApplyButtonTemplate(open, 24, PluginPalette.Transparent, palette.Primary, palette.Primary);
             AutomationProperties.SetName(open, strings.OpenInShazam);
             open.Click += (_, e) => { e.Handled = true; publish(new OpenMusicResult()); };
             content.Children.Add(open);
@@ -108,7 +108,7 @@ internal static class MusicResultCardVisualFactory
         };
         var copyButton = OverlayVisualResources.IconButton(
             PluginIcons.CopyFilled, strings.CopyTrackInfo,
-            palette.MutedText, palette.SecondaryContainer, palette.OnSecondaryContainer, 12);
+            palette.MutedText, palette.SecondaryContainer, palette.OnSecondaryContainer, 12, palette.Primary);
         copyButton.Name = CopyButtonName;
         OverlayShortcuts.Copy.AttachHint(copyButton, strings);
         copyButton.Click += (_, e) =>
@@ -119,7 +119,7 @@ internal static class MusicResultCardVisualFactory
         actions.Children.Add(copyButton);
         var close = OverlayVisualResources.IconButton(
             PluginIcons.CloseFilled, strings.Close,
-            palette.MutedText, palette.SecondaryContainer, palette.OnSecondaryContainer, 12);
+            palette.MutedText, palette.SecondaryContainer, palette.OnSecondaryContainer, 12, palette.Primary);
         close.Click += (_, e) => { e.Handled = true; publish(new DismissMusicResult()); };
         actions.Children.Add(close);
         content.Children.Add(actions);

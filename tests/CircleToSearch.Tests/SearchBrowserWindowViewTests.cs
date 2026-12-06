@@ -43,6 +43,7 @@ public sealed class SearchBrowserWindowViewTests
                     Assert.Equal(palette.Roles.Background, ((SolidColorBrush)content.Background).Color);
                     Assert.Equal(palette.Roles.OnBackground, ((SolidColorBrush)title.Foreground).Color);
                     Assert.Equal(palette.Roles.OnBackground, ((SolidColorBrush)close.Foreground).Color);
+                    Assert.Equal(palette.Roles.Primary, ((SolidColorBrush)close.BorderBrush).Color);
                 }
             });
         }

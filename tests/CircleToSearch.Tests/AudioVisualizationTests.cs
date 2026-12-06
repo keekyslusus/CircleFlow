@@ -139,7 +139,7 @@ public sealed class AudioVisualizationTests
             var effect = Assert.Single(canvas.Children.OfType<Canvas>());
             var wash = Assert.Single(effect.Children.OfType<Rectangle>());
             Assert.Equal(
-                PluginPalette.WithAlpha(PluginPalette.SceneRippleAudio, 0.15),
+                PluginPalette.WithAlpha(SystemAccentColor.Read(), 0.15),
                 Assert.IsType<SolidColorBrush>(wash.Fill).Color);
             var particles = effect.Children.OfType<Ellipse>().ToArray();
             Assert.True(particles.Length > 20);
@@ -210,6 +210,32 @@ public sealed class AudioVisualizationTests
             var fill = Assert.IsType<SolidColorBrush>(wash.Fill);
             Assert.Equal(
                 PluginPalette.WithAlpha(SystemAccentColor.Read(), 0.07),
+                fill.Color);
+        });
+
+        Assert.Null(failure);
+    }
+
+    [Fact]
+    public void Audio_transient_scene_effect_uses_system_accent()
+    {
+        var failure = RunOnSta(() =>
+        {
+            var canvas = new Canvas { Width = 640, Height = 400 };
+            canvas.Measure(new Size(640, 400));
+            canvas.Arrange(new Rect(0, 0, 640, 400));
+            using var host = new SceneRippleHost(canvas, animationsEnabled: true);
+
+            host.Emit(new SceneRippleRequest(
+                new Point(320, 200),
+                SceneRipplePreset.AudioTransient,
+                1));
+
+            var effect = Assert.Single(canvas.Children.OfType<Canvas>());
+            var wash = Assert.Single(effect.Children.OfType<Rectangle>());
+            var fill = Assert.IsType<SolidColorBrush>(wash.Fill);
+            Assert.Equal(
+                PluginPalette.WithAlpha(SystemAccentColor.Read(), 0.06),
                 fill.Color);
         });
 

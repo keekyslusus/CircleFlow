@@ -167,7 +167,8 @@ internal static class OverlayVisualResources
         Color foreground,
         Color hoverBackground,
         Color hoverForeground,
-        double iconSize = 15)
+        double iconSize = 15,
+        Color? focusColor = null)
     {
         var button = new Button
         {
@@ -183,7 +184,7 @@ internal static class OverlayVisualResources
             Cursor = Cursors.Hand,
             ToolTip = name,
         };
-        ApplyButtonTemplate(button, 15, hoverBackground, hoverForeground);
+        ApplyButtonTemplate(button, 15, hoverBackground, hoverForeground, focusColor: focusColor);
         AutomationProperties.SetName(button, name);
         return button;
     }
@@ -207,15 +208,17 @@ internal static class OverlayVisualResources
         Button button,
         double radius,
         Color hoverBackground,
-        Color hoverForeground) =>
-        ApplyButtonTemplate(button, radius, hoverBackground, hoverForeground, AnimationsEnabled());
+        Color hoverForeground,
+        Color? focusColor = null) =>
+        ApplyButtonTemplate(button, radius, hoverBackground, hoverForeground, AnimationsEnabled(), focusColor);
 
     internal static void ApplyButtonTemplate(
         Button button,
         double radius,
         Color hoverBackground,
         Color hoverForeground,
-        bool animationsEnabled)
+        bool animationsEnabled,
+        Color? focusColor = null)
     {
         var shadowEffect = button.Effect;
         button.Effect = null;
@@ -276,7 +279,7 @@ internal static class OverlayVisualResources
         }
         template.Triggers.Add(pressed);
         button.Template = template;
-        button.FocusVisualStyle = CreateFocusVisualStyle(radius);
+        button.FocusVisualStyle = CreateFocusVisualStyle(radius, focusColor);
     }
 
     // Scrolling containers are controls too, but a press inside them belongs to the tile under the pointer,
@@ -286,10 +289,10 @@ internal static class OverlayVisualResources
             .Where(control => control is not (ScrollViewer or ScrollBar) && control.TemplatedParent is not ScrollBar)
             .Select(ControlRippleHost.Attach).ToArray();
 
-    private static Style CreateFocusVisualStyle(double radius)
+    private static Style CreateFocusVisualStyle(double radius, Color? focusColor)
     {
         var ring = new FrameworkElementFactory(typeof(Border));
-        ring.SetValue(Border.BorderBrushProperty, Frozen(SystemAccentColor.Read()));
+        ring.SetValue(Border.BorderBrushProperty, Frozen(focusColor ?? SystemAccentColor.Read()));
         ring.SetValue(Border.BorderThicknessProperty, new Thickness(2));
         ring.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius + 2));
         ring.SetValue(FrameworkElement.MarginProperty, new Thickness(-2));

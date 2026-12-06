@@ -14,8 +14,9 @@ internal static class TranslationActionVisualPresenter
         bool lightTheme,
         bool animationsEnabled)
     {
-        var palette = PluginPalette.For(lightTheme).Translation;
-        var accent = SystemAccentColor.Read();
+        var theme = PluginPalette.For(lightTheme);
+        var palette = theme.Translation;
+        var accent = theme.Roles.Primary;
         var background = translating
             ? PluginPalette.Composite(palette.Surface, PluginPalette.WithAlpha(accent, 0.16))
             : palette.Surface;

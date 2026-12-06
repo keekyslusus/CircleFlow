@@ -74,7 +74,7 @@ internal static class SelectionHintVisualPresenter
 
     private static Border MouseKeycap(SelectionHintVisual visual, Geometry button, string name, Geometry? body = null)
     {
-        var accent = SystemAccentColor.Read();
+        var accent = visual.Accent ?? SystemAccentColor.Read();
         var pressed = Stroke(button, OverlayVisualResources.Frozen(accent));
         // A stroke alone is too thin at keycap size to tell the left button from the right one.
         pressed.Fill = OverlayVisualResources.Frozen(Color.FromArgb(PressedButtonTintAlpha, accent.R, accent.G, accent.B));

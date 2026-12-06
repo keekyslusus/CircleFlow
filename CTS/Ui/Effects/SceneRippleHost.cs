@@ -269,57 +269,61 @@ public sealed class SceneRippleHost : ISceneRippleSink, IDisposable
         _active.Clear();
     }
 
-    private static ParticleProfile Profile(SceneRipplePreset preset, double intensity) => preset switch
+    private static ParticleProfile Profile(SceneRipplePreset preset, double intensity)
     {
-        SceneRipplePreset.Entrance => new(
-            PluginPalette.SceneRippleAudio,
-            TimeSpan.FromMilliseconds(1150),
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            TimeSpan.Zero,
-            TimeSpan.Zero),
-        SceneRipplePreset.MusicMatch => new(
-            SystemAccentColor.Read(),
-            TimeSpan.FromMilliseconds(980),
-            90,
-            140,
-            3.2,
-            6.5,
-            0.5,
-            0.95,
-            0.07,
-            TimeSpan.FromMilliseconds(520),
-            TimeSpan.FromMilliseconds(90)),
-        SceneRipplePreset.TranslationComplete or SceneRipplePreset.OcrComplete => new(
-            SystemAccentColor.Read(),
-            TimeSpan.FromMilliseconds(900),
-            64,
-            112,
-            2.8,
-            5.8,
-            0.44,
-            0.84,
-            0.05,
-            TimeSpan.FromMilliseconds(480),
-            TimeSpan.FromMilliseconds(75)),
-        _ => new(
-            PluginPalette.SceneRippleAudio,
-            TimeSpan.FromMilliseconds(760),
-            36,
-            88,
-            2.8,
-            5.4,
-            0.38 + intensity * 0.1,
-            0.65 + intensity * 0.25,
-            0.025 + intensity * 0.035,
-            TimeSpan.FromMilliseconds(420),
-            TimeSpan.FromMilliseconds(55)),
-    };
+        var accent = SystemAccentColor.Read();
+        return preset switch
+        {
+            SceneRipplePreset.Entrance => new(
+                accent,
+                TimeSpan.FromMilliseconds(1150),
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                TimeSpan.Zero,
+                TimeSpan.Zero),
+            SceneRipplePreset.MusicMatch => new(
+                accent,
+                TimeSpan.FromMilliseconds(980),
+                90,
+                140,
+                3.2,
+                6.5,
+                0.5,
+                0.95,
+                0.07,
+                TimeSpan.FromMilliseconds(520),
+                TimeSpan.FromMilliseconds(90)),
+            SceneRipplePreset.TranslationComplete or SceneRipplePreset.OcrComplete => new(
+                accent,
+                TimeSpan.FromMilliseconds(900),
+                64,
+                112,
+                2.8,
+                5.8,
+                0.44,
+                0.84,
+                0.05,
+                TimeSpan.FromMilliseconds(480),
+                TimeSpan.FromMilliseconds(75)),
+            _ => new(
+                accent,
+                TimeSpan.FromMilliseconds(760),
+                36,
+                88,
+                2.8,
+                5.4,
+                0.38 + intensity * 0.1,
+                0.65 + intensity * 0.25,
+                0.025 + intensity * 0.035,
+                TimeSpan.FromMilliseconds(420),
+                TimeSpan.FromMilliseconds(55)),
+        };
+    }
 
     private void Remove(FrameworkElement element)
     {

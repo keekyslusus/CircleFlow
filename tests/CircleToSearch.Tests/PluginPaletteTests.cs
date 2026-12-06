@@ -32,8 +32,69 @@ public sealed class PluginPaletteTests
             new[] { palette.Card.Surface, palette.Toast.Surface, palette.FloatingToolbar.Surface, palette.Provider.MenuSurface },
             surface => Assert.Equal(roles.Surface, surface));
         Assert.All(
-            new[] { palette.Card.Primary, palette.Toast.SuccessAccent, palette.FloatingToolbar.Accent, PluginPalette.Settings(lightTheme).Accent },
+            new[] { palette.Card.Primary, palette.Toast.SuccessAccent, palette.FloatingToolbar.Accent },
             accent => Assert.Equal(roles.Primary, accent));
+        Assert.Equal(roles.Primary with { A = 0x24 }, palette.TextInteraction.Hover);
+        Assert.Equal(roles.Primary with { A = 0x55 }, palette.TextInteraction.Selection);
+        Assert.Equal(roles.SecondaryContainer, palette.Provider.MenuHover);
+        Assert.Equal(roles.SecondaryContainer, palette.FloatingToolbar.ButtonHover);
+        if (!lightTheme) Assert.Equal(SystemAccentColor.Read(), roles.Primary);
+    }
+
+    [Theory]
+    [InlineData(false, 0x00, 0x78, 0xD4)]
+    [InlineData(true, 0x00, 0x78, 0xD4)]
+    [InlineData(false, 0xE8, 0x11, 0x23)]
+    [InlineData(true, 0xE8, 0x11, 0x23)]
+    [InlineData(false, 0x10, 0x7C, 0x10)]
+    [InlineData(true, 0x10, 0x7C, 0x10)]
+    [InlineData(false, 0xFF, 0xB9, 0x00)]
+    [InlineData(true, 0xFF, 0xB9, 0x00)]
+    [InlineData(false, 0x00, 0x00, 0x00)]
+    [InlineData(true, 0x00, 0x00, 0x00)]
+    [InlineData(false, 0x7A, 0x75, 0x74)]
+    [InlineData(true, 0x7A, 0x75, 0x74)]
+    public void Overlay_accent_roles_meet_wcag_contrast_across_system_accents(
+        bool lightTheme, byte red, byte green, byte blue)
+    {
+        var seed = System.Windows.Media.Color.FromRgb(red, green, blue);
+        var roles = PluginPalette.For(lightTheme, seed).Roles;
+
+        Assert.InRange(ContrastRatio(roles.Primary, roles.Surface), 4.5, 21);
+        Assert.InRange(ContrastRatio(roles.OnPrimary, roles.Primary), 4.5, 21);
+        Assert.InRange(ContrastRatio(roles.OnPrimaryContainer, roles.PrimaryContainer), 4.5, 21);
+        Assert.InRange(ContrastRatio(roles.OnSecondaryContainer, roles.SecondaryContainer), 4.5, 21);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Overlay_palette_follows_accent_seed_across_components(bool lightTheme)
+    {
+        var red = PluginPalette.For(lightTheme, System.Windows.Media.Color.FromRgb(0xE8, 0x11, 0x23));
+        var green = PluginPalette.For(lightTheme, System.Windows.Media.Color.FromRgb(0x10, 0x7C, 0x10));
+
+        Assert.NotEqual(red.Roles.Primary, green.Roles.Primary);
+        Assert.NotEqual(red.Card.Primary, green.Card.Primary);
+        Assert.NotEqual(red.FloatingToolbar.Accent, green.FloatingToolbar.Accent);
+        Assert.NotEqual(red.Toast.SuccessAccent, green.Toast.SuccessAccent);
+        Assert.NotEqual(red.TextInteraction.Selection, green.TextInteraction.Selection);
+        Assert.NotEqual(red.Provider.MenuHover, green.Provider.MenuHover);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Settings_and_onboarding_keep_the_static_brand_palette(bool lightTheme)
+    {
+        var settings = PluginPalette.Settings(lightTheme);
+        var onboarding = PluginPalette.Onboarding(lightTheme);
+
+        Assert.Equal(
+            lightTheme ? System.Windows.Media.Color.FromRgb(0x67, 0x50, 0xA4) : System.Windows.Media.Color.FromRgb(0xD0, 0xBC, 0xFF),
+            settings.Accent);
+        Assert.Equal(settings.Accent with { A = 0x55 }, onboarding.TextHighlight);
+        Assert.InRange(ContrastRatio(onboarding.OnAccent, settings.Accent), 4.5, 21);
     }
 
     [Fact]

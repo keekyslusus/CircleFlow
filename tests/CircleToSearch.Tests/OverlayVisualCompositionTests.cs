@@ -1,10 +1,12 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Effects;
 using CircleToSearch.Capture;
 using CircleToSearch.MusicRecognition;
 using CircleToSearch.MusicRecognition.Shazam;
 using CircleToSearch.Search;
+using CircleToSearch.Ui;
 using Xunit;
 
 namespace CircleToSearch.Tests;
@@ -115,6 +117,9 @@ public sealed class OverlayVisualCompositionTests
             Assert.IsType<DropShadowEffect>(shadow.Effect);
             Assert.Equal(new Thickness(), shadow.BorderThickness);
             Assert.Null(surface.Effect);
+            Assert.Equal(
+                PluginPalette.For(lightTheme: false).SelectionChip.NeutralOutline,
+                Assert.IsType<SolidColorBrush>(surface.BorderBrush).Color);
             Assert.Same(surface.Child, visual.Actions.Prompt!.Parent);
             visual.Music.Waveform.Dispose();
             visual.Effects.SceneRipples.Dispose();
