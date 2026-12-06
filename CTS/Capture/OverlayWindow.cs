@@ -423,10 +423,10 @@ public sealed class OverlayWindow : Window
         if (_zoom?.TryHandleShortcut(key, modifiers) == true ||
             _pen?.TryHandleShortcut(key, modifiers) == true) return true;
         if (OverlayShortcuts.SelectAll.Matches(key, modifiers)) return TrySelectWholeScreen();
+        if (_textSelection.TryHandleShortcut(key, modifiers)) return true;
         if (_imageSelection.Bounds is not null || _imageSelection.IsPromptOpen)
             return _imageSelection.TryHandleShortcut(key, modifiers);
-        if (_textSelection.TryHandleShortcut(key, modifiers) ||
-            _music.TryHandleShortcut(key, modifiers) ||
+        if (_music.TryHandleShortcut(key, modifiers) ||
             _widget.TryHandleShortcut(key, modifiers)) return true;
         if (!_actionTray.IsShown) return false;
         if (_provider.IsOpen)
@@ -468,13 +468,13 @@ public sealed class OverlayWindow : Window
             Keyboard.Focus(this);
             return true;
         }
-        if (_translation.HandleEscape() || _widget.TryGoBack() || TryDismissImageSelection()) return true;
         if (_textSelection.IsActionMenuOpen)
         {
             _textSelection.Dismiss();
             Cursor = Cursors.Cross;
             return true;
         }
+        if (_translation.HandleEscape() || _widget.TryGoBack() || TryDismissImageSelection()) return true;
         // Zoom is undone last, after whatever was opened on the zoomed screen; mid-stroke Escape still cancels.
         return _pointer.ActiveGesture == ActivePointerGesture.None && !_pointer.IsActionSelection &&
                _zoom?.TryReset() == true;
@@ -792,17 +792,45 @@ public sealed class OverlayWindow : Window
 
     private void OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        // Drawing marks up the screen around an open selection, so the selection stays for Ask, Copy and Save.
+        var isChrome = IsOverlayChromeInteraction(e.OriginalSource, e.GetPosition(this));
+        // Drawing and text selection inside an open RMB selection keep that frame alive instead of dismissing it.
         // While a question is open its image is already taken, so a Ctrl press then neither draws nor dismisses.
-        if ((_imageSelection.Bounds is not null || _imageSelection.IsBareQuestion) &&
-            !IsOverlayChromeInteraction(e.OriginalSource, e.GetPosition(this)) &&
-            (_pointer.PenHeld ? _pen?.CanDraw != true : !TryDismissImageSelection()))
+        if ((_imageSelection.Bounds is not null || _imageSelection.IsBareQuestion) && !isChrome)
         {
-            e.Handled = true;
-            return;
+            if (_pointer.PenHeld)
+            {
+                if (_pen?.CanDraw != true)
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
+            else if (!CanAcceptPointerInput())
+            {
+                e.Handled = true;
+                return;
+            }
+            else if (_imageSelection.Bounds is not null && !_imageSelection.IsPromptOpen && _pointer.CanStartText(e))
+            {
+                return;
+            }
+            else if (_imageSelection.Bounds is not null && !_imageSelection.IsPromptOpen &&
+                     _textSelection.HasSelection && !_pointer.AltHeld && _pointer.IsInsideTextScope(e))
+            {
+                _textSelection.Dismiss();
+                Cursor = Cursors.Cross;
+                e.Handled = true;
+                return;
+            }
+            else if (!TryDismissImageSelection())
+            {
+                e.Handled = true;
+                return;
+            }
         }
         if (!_textSelection.HasSelection) return;
         if (OverlayVisualResources.IsWithin(e.OriginalSource as DependencyObject, _visual.TextSelection.Toolbar.Surface)) return;
+        if (!isChrome && _pointer.CanStartText(e)) return;
         _textSelection.Dismiss();
     }
 

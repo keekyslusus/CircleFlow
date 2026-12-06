@@ -34,4 +34,28 @@ public sealed class TextSelectionRangeTests
 
         Assert.Equal("one two", TextSelectionRange.Create(document, second, first).Text);
     }
+
+    [Fact]
+    public void Document_within_region_keeps_only_words_centered_inside_and_excludes_interleaved_columns()
+    {
+        var leftTop = new OcrWord(0, 0, 0, "Alpha", new Rectangle(50, 50, 40, 20));
+        var rightTop = new OcrWord(1, 0, 1, "Sidebar1", new Rectangle(180, 50, 50, 20));
+        var clippedEdge = new OcrWord(2, 1, 2, "Beta", new Rectangle(48, 80, 40, 20));
+        var grazedNeighbor = new OcrWord(3, 1, 3, "Grazed", new Rectangle(146, 80, 40, 20));
+        var outsideLine = new OcrWord(4, 2, 4, "Footer", new Rectangle(50, 160, 40, 20));
+        var document = new OcrDocument("en", new Size(300, 200),
+        [
+            new OcrLine(0, 0, Rectangle.Union(leftTop.BoundsPx, rightTop.BoundsPx), [leftTop, rightTop]),
+            new OcrLine(1, 1, Rectangle.Union(clippedEdge.BoundsPx, grazedNeighbor.BoundsPx), [clippedEdge, grazedNeighbor]),
+            new OcrLine(2, 2, outsideLine.BoundsPx, [outsideLine]),
+        ]);
+
+        var scoped = document.Within(new Rectangle(50, 50, 100, 70));
+
+        Assert.NotNull(scoped);
+        Assert.Equal(["Alpha", "Beta"], scoped!.Words.Select(word => word.Text));
+        Assert.Equal($"Alpha{Environment.NewLine}Beta", TextSelectionRange.Create(scoped, leftTop, clippedEdge).Text);
+        Assert.Null(document.Within(new Rectangle(0, 0, 20, 20)));
+        Assert.Null(document.Within(Rectangle.Empty));
+    }
 }

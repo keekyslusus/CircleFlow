@@ -30,8 +30,11 @@ internal sealed class ImageSelectionOverlayController : IDisposable
     private readonly Action? _askPromptClosed;
     private readonly Func<Rect, Rect> _toViewport;
     private readonly Action? _wholeScreenSelected;
+    private readonly Func<OverlayInteractionMode> _getMode;
+    private readonly Action<GdiRectangle?>? _boundsChanged;
     private bool _askDraftStarted;
     private bool _askImageAttached;
+    private bool _textSelectionActive;
     private bool _disposed;
 
     internal ImageSelectionOverlayController(ImageSelectionVisual visual, FrameworkElement root,
@@ -41,9 +44,12 @@ internal sealed class ImageSelectionOverlayController : IDisposable
         Action<GdiRectangle> search, Action<IOverlayCommand> publish, Action close, UiStrings strings,
         SelectionToolbarAction hiddenActions = SelectionToolbarAction.None,
         Action? askPromptOpened = null, Action? askPromptClosed = null, Func<Rect, Rect>? toViewport = null,
-        Action? wholeScreenSelected = null)
+        Action? wholeScreenSelected = null, Func<OverlayInteractionMode>? getMode = null,
+        Action<GdiRectangle?>? boundsChanged = null)
     {
         _wholeScreenSelected = wholeScreenSelected;
+        _getMode = getMode ?? (() => OverlayInteractionMode.Selecting);
+        _boundsChanged = boundsChanged;
         _toViewport = toViewport ?? (rect => rect);
         _askPromptOpened = askPromptOpened;
         _askPromptClosed = askPromptClosed;
@@ -104,6 +110,7 @@ internal sealed class ImageSelectionOverlayController : IDisposable
         Bounds = bounds;
         IsCompleting = false;
         _translation.SetRegion(bounds);
+        _boundsChanged?.Invoke(bounds);
         Refresh(OverlayInteractionMode.Selecting);
     }
 
@@ -116,6 +123,16 @@ internal sealed class ImageSelectionOverlayController : IDisposable
         _wholeScreenSelected?.Invoke();
     }
 
+    internal void SetTextSelectionActive(bool active)
+    {
+        if (_disposed || _textSelectionActive == active) return;
+        _textSelectionActive = active;
+        if (Bounds is not { } bounds) return;
+        if (active) _visual.Toolbar.Hide();
+        else if (_getMode() is OverlayInteractionMode.Selecting or OverlayInteractionMode.TranslationShown)
+            ShowActionsToolbar(bounds);
+    }
+
     internal void Refresh(OverlayInteractionMode mode)
     {
         if (_disposed || Bounds is not { } bounds) return;
@@ -125,6 +142,16 @@ internal sealed class ImageSelectionOverlayController : IDisposable
             return;
         }
         _selection.ShowSelectionFrame(bounds, hold: false);
+        if (_textSelectionActive)
+        {
+            _visual.Toolbar.Hide();
+            return;
+        }
+        ShowActionsToolbar(bounds);
+    }
+
+    private void ShowActionsToolbar(GdiRectangle bounds)
+    {
         _visual.Toolbar.SetActionLabel(_visual.TranslateButton,
             _translation.IsTranslationShown ? _strings.ShowOriginal : _strings.Translate);
         ShowToolbar(bounds);
@@ -144,12 +171,14 @@ internal sealed class ImageSelectionOverlayController : IDisposable
 
     internal void Dismiss()
     {
-        if (Bounds is not null) _translation.CommitVisibleImage();
+        var hadBounds = Bounds is not null;
+        if (hadBounds) _translation.CommitVisibleImage();
         Bounds = null;
         _copyTimer.Stop();
         IsCompleting = false;
         _visual.Toolbar.Hide();
         ResetAskPrompt();
+        if (hadBounds) _boundsChanged?.Invoke(null);
     }
 
     internal bool CloseAskPrompt()
@@ -299,9 +328,11 @@ internal sealed class ImageSelectionOverlayController : IDisposable
 
     private void RemoveScreen()
     {
+        var hadBounds = Bounds is not null;
         _translation.CommitVisibleImage();
         Bounds = null;
         _selection.Cancel();
+        if (hadBounds) _boundsChanged?.Invoke(null);
     }
 
     private void UpdateScreenChip()

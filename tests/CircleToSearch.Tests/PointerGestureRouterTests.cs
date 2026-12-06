@@ -209,6 +209,46 @@ public sealed class PointerGestureRouterTests
         Assert.Null(failure);
     }
 
+    [Fact]
+    public void Scoped_text_ignores_words_outside_scope_and_selects_only_within_scope()
+    {
+        var failure = RunOnSta(() =>
+        {
+            var copied = new List<string>();
+            var harness = new RouterHarness(new Point(75, 15), copied.Add);
+            using (harness)
+            {
+                var inside1 = new OcrWord(0, 0, 0, "one", new GdiRectangle(10, 5, 20, 10));
+                var outside = new OcrWord(1, 0, 1, "outside", new GdiRectangle(65, 5, 25, 10));
+                var inside2 = new OcrWord(2, 1, 2, "two", new GdiRectangle(10, 20, 20, 10));
+                var document = new OcrDocument("en", new GdiSize(100, 40),
+                [
+                    new OcrLine(0, 0, GdiRectangle.Union(inside1.BoundsPx, outside.BoundsPx), [inside1, outside]),
+                    new OcrLine(1, 1, inside2.BoundsPx, [inside2]),
+                ]);
+                harness.Text.SetDocument(document);
+                harness.Text.SetScope(new GdiRectangle(5, 0, 40, 35));
+
+                Assert.False(harness.Text.CanBegin(new Point(75, 10)));
+                Raise(harness.Input, UIElement.MouseMoveEvent);
+                Assert.NotSame(Cursors.IBeam, harness.Visual.Root.Cursor);
+
+                harness.Pointer = new Point(15, 10);
+                Raise(harness.Input, UIElement.MouseLeftButtonDownEvent);
+                harness.Pointer = new Point(15, 25);
+                Raise(harness.Input, UIElement.MouseMoveEvent);
+                Raise(harness.Input, UIElement.MouseLeftButtonUpEvent);
+                harness.Visual.TextSelection.CopyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+                Assert.Equal([$"one{Environment.NewLine}two"], copied);
+
+                harness.Text.SetScope(null);
+                Assert.True(harness.Text.CanBegin(new Point(75, 10)));
+            }
+        });
+        Assert.Null(failure);
+    }
+
     private static OcrDocument Document()
     {
         var one = new OcrWord(0, 0, 0, "one", new GdiRectangle(10, 10, 20, 10));

@@ -645,6 +645,7 @@ public static class CompositionRoot
                 subscribeInput: false,
                 selectionDrawn: context.SelectionDrawn,
                 traced: sounds.Traced));
+            ImageSelectionOverlayController? imageSelection = null;
             var textSelection = Track(new TextSelectionOverlayController(
                 context.Visual.TextSelection,
                 context.CoordinateRoot,
@@ -657,7 +658,9 @@ public static class CompositionRoot
                 context.Strings,
                 context.Visual.LightTheme,
                 selectionHint.SetTextHovered,
-                zoom is null ? null : zoom.ToViewport));
+                zoom is null ? null : zoom.ToViewport,
+                () => imageSelection?.IsPromptOpen != true,
+                active => imageSelection?.SetTextSelectionActive(active)));
             var frameSource = context.Visual.Selection.Screenshot.Source as BitmapSource
                 ?? throw new InvalidOperationException("The overlay frame source is missing.");
             OverlayImageTextCoordinator? imageText = null;
@@ -671,7 +674,6 @@ public static class CompositionRoot
                 dependencies.Log,
                 dependencies.MemoryProfiler,
                 languageIndependent: cloudOcrEnabled));
-            ImageSelectionOverlayController? imageSelection = null;
             Func<BitmapSource> visibleImage = () => (BitmapSource)context.Visual.Selection.Screenshot.Source;
             var pen = context.Pen
                 ? Track(new OverlayPenController(
@@ -781,10 +783,16 @@ public static class CompositionRoot
                 context.CloseRequested ?? (() => publishCommand(new CancelSession())),
                 context.Strings,
                 context.HiddenToolbarActions,
-                imageText.DeferInputLanguageChanges,
+                () =>
+                {
+                    imageText.DeferInputLanguageChanges();
+                    textSelection.EndHover(resetCursor: true);
+                },
                 imageText.ApplyDeferredInputLanguage,
                 zoom is null ? null : zoom.ToViewport,
-                () => playSound(UiSound.SelectionDone)));
+                () => playSound(UiSound.SelectionDone),
+                context.GetMode,
+                textSelection.SetScope));
             if (zoom is not null)
             {
                 zoom.ViewChanged += () =>

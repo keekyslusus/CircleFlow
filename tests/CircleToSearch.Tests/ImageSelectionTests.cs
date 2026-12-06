@@ -1175,6 +1175,167 @@ public sealed class ImageSelectionTests
         Assert.NotNull(h.Copied);
     });
 
+    [Fact]
+    public void Text_selection_inside_rmb_selection_keeps_frame_and_isolates_text_from_outside_words() => Run(() =>
+    {
+        var inside1 = new OcrWord(0, 0, 0, "inside1", new GdiRectangle(60, 60, 45, 16));
+        var outside1 = new OcrWord(1, 0, 1, "outside1", new GdiRectangle(220, 60, 55, 16));
+        var inside2 = new OcrWord(2, 1, 2, "inside2", new GdiRectangle(60, 90, 45, 16));
+        var outside2 = new OcrWord(3, 1, 3, "outside2", new GdiRectangle(220, 90, 55, 16));
+        var document = new OcrDocument("en", new GdiSize(640, 400),
+        [
+            new OcrLine(0, 0, GdiRectangle.Union(inside1.BoundsPx, outside1.BoundsPx), [inside1, outside1]),
+            new OcrLine(1, 1, GdiRectangle.Union(inside2.BoundsPx, outside2.BoundsPx), [inside2, outside2]),
+        ]);
+        using var h = new Harness(ocr: new ImmediateRecognizer(document));
+        WpfUi.PumpUntil(() => h.HoverShowsText(new Point(70, 68)), "OCR delivery timed out.");
+        h.Select(new Point(50, 50), new Point(150, 120));
+
+        Assert.False(h.HoverShowsText(new Point(230, 68)));
+        Assert.True(h.HoverShowsText(new Point(70, 68)));
+
+        h.LeftDragWithPreview(new Point(70, 68), new Point(70, 98));
+
+        Assert.Equal(new GdiRectangle(50, 50, 100, 70), h.Controllers!.ImageSelection.Bounds);
+        Assert.False(h.Window.VisualState.Selection.SelectionFrame.Data.IsEmpty());
+        Assert.False(h.Actions.Toolbar.IsOpen);
+        Assert.True(h.Window.VisualState.TextSelection.Toolbar.IsOpen);
+
+        Assert.True(h.Window.TryHandleShortcut(Key.C, ModifierKeys.Control));
+        Assert.Equal($"inside1{Environment.NewLine}inside2", h.CopiedText);
+        Assert.Null(h.Copied);
+
+        Assert.True(h.Window.TryHandleShortcut(Key.Enter, ModifierKeys.None));
+        Assert.Equal($"inside1{Environment.NewLine}inside2",
+            Assert.Single(h.Commands.OfType<SearchSelectedText>()).Text);
+        Assert.Empty(h.Commands.OfType<VisualSelection>());
+    });
+
+    [Fact]
+    public void Escape_and_clicking_inside_rmb_selection_clear_text_selection_and_restore_image_toolbar() => Run(() =>
+    {
+        var inside = new OcrWord(0, 0, 0, "inside", new GdiRectangle(60, 110, 45, 16));
+        var document = new OcrDocument("en", new GdiSize(640, 400),
+            [new OcrLine(0, 0, inside.BoundsPx, [inside])]);
+        using var h = new Harness(ocr: new ImmediateRecognizer(document));
+        WpfUi.PumpUntil(() => h.HoverShowsText(new Point(70, 118)), "OCR delivery timed out.");
+        h.Select(new Point(50, 100), new Point(250, 220));
+
+        h.LeftDragWithPreview(new Point(70, 118), new Point(90, 118));
+        Assert.True(h.Window.VisualState.TextSelection.Toolbar.IsOpen);
+        Assert.False(h.Actions.Toolbar.IsOpen);
+
+        h.Escape();
+        Assert.False(h.Window.VisualState.TextSelection.Toolbar.IsOpen);
+        Assert.True(h.Actions.Toolbar.IsOpen);
+        Assert.NotNull(h.Controllers!.ImageSelection.Bounds);
+
+        h.LeftDragWithPreview(new Point(70, 118), new Point(90, 118));
+        Assert.True(h.Window.VisualState.TextSelection.Toolbar.IsOpen);
+
+        h.LeftClickWithPreview(new Point(220, 200));
+        Assert.False(h.Window.VisualState.TextSelection.Toolbar.IsOpen);
+        Assert.True(h.Actions.Toolbar.IsOpen);
+        Assert.NotNull(h.Controllers.ImageSelection.Bounds);
+        Assert.DoesNotContain(TestUiStrings.English.SelectionTooSmall, h.ToastTexts());
+
+        h.LeftDragWithPreview(new Point(70, 118), new Point(90, 118));
+        h.LeftClickWithPreview(EmptyPoint);
+        Assert.False(h.Window.VisualState.TextSelection.Toolbar.IsOpen);
+        Assert.False(h.Actions.Toolbar.IsOpen);
+        Assert.Null(h.Controllers.ImageSelection.Bounds);
+        Assert.True(h.Window.VisualState.Actions.Tray.IsHitTestVisible);
+    });
+
+    [Fact]
+    public void Selecting_translated_text_inside_rmb_selection_keeps_translation_and_frame() => Run(() =>
+    {
+        var inside = new OcrWord(0, 0, 0, "translated", new GdiRectangle(60, 60, 60, 16));
+        var outside = new OcrWord(1, 0, 1, "outside", new GdiRectangle(220, 60, 50, 16));
+        var document = new OcrDocument("en", new GdiSize(640, 400),
+            [new OcrLine(0, 0, GdiRectangle.Union(inside.BoundsPx, outside.BoundsPx), [inside, outside])]);
+        using var h = new Harness(ocr: new ImmediateRecognizer(document));
+        h.Select(new Point(50, 50), new Point(150, 120));
+        h.Translate();
+        WpfUi.PumpUntil(() => h.HoverShowsText(new Point(70, 68)), "Translated OCR delivery timed out.");
+
+        Assert.False(h.HoverShowsText(new Point(230, 68)));
+        h.LeftDragWithPreview(new Point(70, 68), new Point(100, 68));
+
+        Assert.Equal(OverlayInteractionMode.TranslationShown, h.Window.Mode);
+        Assert.NotNull(h.Controllers!.ImageSelection.Bounds);
+        Assert.True(h.Window.VisualState.TextSelection.Toolbar.IsOpen);
+        Assert.False(h.Actions.Toolbar.IsOpen);
+
+        h.Escape();
+        Assert.Equal(OverlayInteractionMode.TranslationShown, h.Window.Mode);
+        Assert.False(h.Window.VisualState.TextSelection.Toolbar.IsOpen);
+        Assert.True(h.Actions.Toolbar.IsOpen);
+        Assert.Equal(TestUiStrings.English.ShowOriginal, AutomationProperties.GetName(h.Actions.TranslateButton));
+
+        h.Escape();
+        Assert.Equal(OverlayInteractionMode.Selecting, h.Window.Mode);
+        Assert.True(h.Actions.Toolbar.IsOpen);
+        Assert.Equal(TestUiStrings.English.Translate, AutomationProperties.GetName(h.Actions.TranslateButton));
+
+        h.Escape();
+        Assert.Null(h.Controllers.ImageSelection.Bounds);
+        Assert.False(h.Actions.Toolbar.IsOpen);
+    });
+
+    [Fact]
+    public void Ask_prompt_suppresses_text_hover_and_alt_drag_still_starts_visual_search() => Run(() =>
+    {
+        var inside = new OcrWord(0, 0, 0, "inside", new GdiRectangle(60, 60, 45, 16));
+        var document = new OcrDocument("en", new GdiSize(640, 400),
+            [new OcrLine(0, 0, inside.BoundsPx, [inside])]);
+        using var h = new Harness(ocr: new ImmediateRecognizer(document));
+        WpfUi.PumpUntil(() => h.HoverShowsText(new Point(70, 68)), "OCR delivery timed out.");
+        h.Select(new Point(50, 50), new Point(150, 120));
+
+        Assert.True(h.HoverShowsText(new Point(70, 68)));
+        Click(h.Actions.AskButton);
+        Assert.False(h.HoverShowsText(new Point(70, 68)));
+
+        h.Escape();
+        Assert.True(h.HoverShowsText(new Point(70, 68)));
+
+        h.LeftDragWithPreview(new Point(70, 68), new Point(140, 110), ModifierKeys.Alt);
+        Assert.Null(h.Controllers!.ImageSelection.Bounds);
+        Assert.Single(h.Commands.OfType<VisualSelection>());
+    });
+
+    [Fact]
+    public void Clicking_overlay_chrome_over_text_dismisses_text_selection_and_pen_replaces_it_in_rmb_frame() => Run(() =>
+    {
+        var inside = new OcrWord(0, 0, 0, "inside", new GdiRectangle(60, 60, 45, 16));
+        var document = new OcrDocument("en", new GdiSize(640, 400),
+            [new OcrLine(0, 0, inside.BoundsPx, [inside])]);
+        using var h = new Harness(ocr: new ImmediateRecognizer(document));
+        WpfUi.PumpUntil(() => h.HoverShowsText(new Point(70, 68)), "OCR delivery timed out.");
+
+        // Select text on bare screen, then click a bottom chrome button whose pointer coordinate overlaps the word.
+        h.LeftDragWithPreview(new Point(70, 68), new Point(90, 68));
+        Assert.True(h.Window.VisualState.TextSelection.Toolbar.IsOpen);
+        h.Window.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+        {
+            RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+            Source = h.Window.VisualState.Music.Button,
+        });
+        Assert.False(h.Window.VisualState.TextSelection.Toolbar.IsOpen);
+
+        // Inside an RMB selection, Ctrl+drag dismisses the text selection and draws ink while keeping the RMB frame.
+        h.Select(new Point(50, 50), new Point(150, 120));
+        h.LeftDragWithPreview(new Point(70, 68), new Point(90, 68));
+        Assert.True(h.Window.VisualState.TextSelection.Toolbar.IsOpen);
+
+        h.Draw(new Point(70, 68), new Point(120, 68));
+        Assert.False(h.Window.VisualState.TextSelection.Toolbar.IsOpen);
+        Assert.True(h.Actions.Toolbar.IsOpen);
+        Assert.NotNull(h.Controllers!.ImageSelection.Bounds);
+        Assert.Equal(1, h.Controllers.Pen!.StrokeCount);
+    });
+
     private static void AssertInk(byte[] bgra) => Assert.True(bgra[2] > 200 && bgra[1] < 80 && bgra[0] < 80,
         $"Expected ink, got B{bgra[0]} G{bgra[1]} R{bgra[2]}.");
 
@@ -1254,6 +1415,7 @@ public sealed class ImageSelectionTests
             .Select(toast => toast.Children.OfType<Border>().FirstOrDefault()?.Child)
             .OfType<TextBlock>().Select(text => text.Text);
         internal BitmapSource? Copied;
+        internal string? CopiedText;
         internal ScreenTranslationRequested? Request;
         internal ModifierKeys Modifiers;
         internal List<CircleToSearch.Sounds.UiSound> Sounds { get; } = [];
@@ -1267,7 +1429,9 @@ public sealed class ImageSelectionTests
             Consent = consent;
             using (var graphics = System.Drawing.Graphics.FromImage(_frame)) graphics.Clear(System.Drawing.Color.Black);
             var monitor = new GdiRectangle(0, 0, 640, 400);
-            var factory = TestOverlayControllers.CreateFactory(animationsEnabled: () => animations, pointerPosition: _ => _point,
+            var factory = TestOverlayControllers.CreateFactory(
+                setClipboard: text => CopiedText = text,
+                animationsEnabled: () => animations, pointerPosition: _ => _point,
                 translationConsentAccepted: () => Consent, ocrRecognizer: ocr, modifiers: () => Modifiers, playSound: Sounds.Add,
                 ocrLanguages: ocrLanguages,
                 setImageClipboard: image =>
@@ -1317,6 +1481,25 @@ public sealed class ImageSelectionTests
             input.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseMoveEvent, Source = input });
             Raise(UIElement.MouseLeftButtonUpEvent, MouseButton.Left);
         }
+
+        internal void LeftDragWithPreview(Point start, Point end, ModifierKeys modifiers = ModifierKeys.None)
+        {
+            var input = Window.VisualState.Selection.InputSurface;
+            Modifiers = modifiers;
+            _point = start;
+            var press = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent, Source = input };
+            Window.RaiseEvent(press);
+            if (!press.Handled) Raise(UIElement.MouseLeftButtonDownEvent, MouseButton.Left);
+            _point = end;
+            input.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseMoveEvent, Source = input });
+            Raise(UIElement.MouseLeftButtonUpEvent, MouseButton.Left);
+            Modifiers = ModifierKeys.None;
+            Window.UpdateLayout();
+        }
+
+        internal void LeftClickWithPreview(Point point, ModifierKeys modifiers = ModifierKeys.None) =>
+            LeftDragWithPreview(point, point, modifiers);
 
         internal void Draw(params Point[] points)
         {

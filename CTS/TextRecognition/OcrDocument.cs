@@ -23,6 +23,24 @@ public sealed record OcrDocument
     public Size PixelSize { get; }
     public IReadOnlyList<OcrLine> Lines { get; }
     public IReadOnlyList<OcrWord> Words => _words;
+
+    public OcrDocument? Within(Rectangle region)
+    {
+        if (region.Width <= 0 || region.Height <= 0) return null;
+        var lines = new List<OcrLine>();
+        foreach (var line in Lines)
+        {
+            var words = line.Words.Where(word => IsWithin(word.BoundsPx, region)).ToArray();
+            if (words.Length == 0) continue;
+            var bounds = words.Select(word => word.BoundsPx).Aggregate(Rectangle.Union);
+            lines.Add(new OcrLine(line.Id, line.Order, bounds, words));
+        }
+        return lines.Count == 0 ? null : new OcrDocument(LanguageTag, PixelSize, lines);
+    }
+
+    // Center-point containment tolerates tight frames clipping a glyph edge without pulling in grazed neighbors.
+    private static bool IsWithin(Rectangle word, Rectangle region) =>
+        region.Contains(word.Left + word.Width / 2, word.Top + word.Height / 2);
 }
 
 public sealed record OcrLine

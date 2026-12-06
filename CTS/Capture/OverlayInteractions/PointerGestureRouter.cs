@@ -76,6 +76,14 @@ internal sealed class PointerGestureRouter : IDisposable
     }
 
     internal bool PenHeld => _pen is not null && _modifiers().HasFlag(ModifierKeys.Control);
+    internal bool AltHeld => _modifiers().HasFlag(ModifierKeys.Alt);
+
+    internal bool CanStartText(MouseEventArgs e) =>
+        !_disposed && _canAcceptInput() && !IsActionSelection && ActiveGesture == ActivePointerGesture.None &&
+        !PenHeld && !AltHeld && _text.CanBegin(_pointerPosition(e));
+
+    internal bool IsInsideTextScope(MouseEventArgs e) =>
+        !_disposed && _text.IsPointInScope(_pointerPosition(e));
 
     private void OnDown(object sender, MouseButtonEventArgs e)
     {
@@ -86,13 +94,20 @@ internal sealed class PointerGestureRouter : IDisposable
             e.Handled = true;
             return;
         }
-        _text.Dismiss();
-        if (PenHeld && _pen!.Begin(point))
-            ActiveGesture = ActivePointerGesture.Pen;
-        else if (!_modifiers().HasFlag(ModifierKeys.Alt) && _text.Begin(point))
+        if (PenHeld && _pen!.CanDraw)
+        {
+            _text.Dismiss();
+            if (_pen.Begin(point))
+                ActiveGesture = ActivePointerGesture.Pen;
+        }
+        else if (!AltHeld && _text.Begin(point))
             ActiveGesture = ActivePointerGesture.Text;
-        else if (_lasso.Begin(point, e.OriginalSource))
-            ActiveGesture = ActivePointerGesture.Lasso;
+        else
+        {
+            _text.Dismiss();
+            if (_lasso.Begin(point, e.OriginalSource))
+                ActiveGesture = ActivePointerGesture.Lasso;
+        }
         e.Handled = true;
     }
 

@@ -25,7 +25,11 @@ internal sealed class TextSelectionOverlayController : IDisposable
     private readonly bool _lightTheme;
     private readonly Action<bool>? _textHoverChanged;
     private readonly Func<Rect, Rect> _toViewport;
+    private readonly Func<bool> _canInteract;
+    private readonly Action<bool>? _selectionActiveChanged;
+    private OcrDocument? _fullDocument;
     private OcrDocument? _document;
+    private GdiRectangle? _scope;
     private OcrDocument? _gestureDocument;
     private OcrWord? _anchor;
     private OcrWord? _current;
@@ -48,7 +52,9 @@ internal sealed class TextSelectionOverlayController : IDisposable
         UiStrings strings,
         bool lightTheme,
         Action<bool>? textHoverChanged = null,
-        Func<Rect, Rect>? toViewport = null)
+        Func<Rect, Rect>? toViewport = null,
+        Func<bool>? canInteract = null,
+        Action<bool>? selectionActiveChanged = null)
     {
         _visual = visual;
         _coordinateRoot = coordinateRoot;
@@ -62,6 +68,8 @@ internal sealed class TextSelectionOverlayController : IDisposable
         _lightTheme = lightTheme;
         _textHoverChanged = textHoverChanged;
         _toViewport = toViewport ?? (rect => rect);
+        _canInteract = canInteract ?? (() => true);
+        _selectionActiveChanged = selectionActiveChanged;
         _visual.CopyButton.Click += OnCopy;
         _visual.SearchButton.Click += OnSearch;
         _visual.OpenLinkButton.Click += OnOpenLink;
@@ -79,28 +87,50 @@ internal sealed class TextSelectionOverlayController : IDisposable
 
     internal void SetDocument(OcrDocument? document)
     {
-        _document = document;
-        _hovered = null;
+        _fullDocument = document;
+        _document = ScopeDocument(document, _scope);
         if (document is null)
         {
-            SetOverText(false);
+            EndHover(resetCursor: true);
             Dismiss();
         }
-        else if (_selection is null) _visual.HighlightLayer.Children.Clear();
+        else
+        {
+            _hovered = null;
+            if (_document is null) SetOverText(false);
+            if (_selection is null) _visual.HighlightLayer.Children.Clear();
+        }
     }
+
+    internal void SetScope(GdiRectangle? scope)
+    {
+        if (_scope == scope) return;
+        _scope = scope;
+        _document = ScopeDocument(_fullDocument, scope);
+        EndHover(resetCursor: true);
+        if (_selection is not null) Dismiss();
+    }
+
+    internal bool IsPointInScope(Point point) =>
+        _scope is { } scope && scope.Contains(_mapper.ToPhysical(point, clamp: false));
+
+    internal bool CanBegin(Point point) =>
+        !_disposed && _canInteract() && HitTest(_document, point, requireInsideScope: true) is not null;
 
     internal bool Begin(Point point)
     {
-        if (_disposed || _document is null) return false;
-        var word = _hitTester.HitTest(_document, _mapper.ToPhysical(point, clamp: false));
+        if (_disposed || !_canInteract()) return false;
+        var word = HitTest(_document, point, requireInsideScope: true);
         if (word is null) return false;
-        Dismiss();
+        var wasSelected = _selection is not null;
+        ClearSelectionState();
         _gestureDocument = _document;
         _anchor = word;
         _current = word;
-        RenderRange(TextSelectionRange.Create(_gestureDocument, word, word), showMenu: false);
+        RenderRange(TextSelectionRange.Create(_gestureDocument!, word, word), showMenu: false);
         _coordinateRoot.Cursor = Cursors.IBeam;
         _inputSurface.CaptureMouse();
+        if (!wasSelected) _selectionActiveChanged?.Invoke(true);
         _publish(new TextSelectionStarted(_selectedProviderId()));
         return true;
     }
@@ -108,7 +138,7 @@ internal sealed class TextSelectionOverlayController : IDisposable
     internal void Update(Point point)
     {
         if (_gestureDocument is null || _anchor is null) return;
-        var word = _hitTester.HitTest(_gestureDocument, _mapper.ToPhysical(point, clamp: false));
+        var word = HitTest(_gestureDocument, point, requireInsideScope: false);
         if (word is null || ReferenceEquals(word, _current)) return;
         _current = word;
         RenderRange(TextSelectionRange.Create(_gestureDocument, _anchor, word), showMenu: false);
@@ -129,24 +159,38 @@ internal sealed class TextSelectionOverlayController : IDisposable
     internal void Hover(Point point)
     {
         if (_disposed || _gestureDocument is not null || IsActionMenuOpen) return;
-        var word = _hitTester.HitTest(_document, _mapper.ToPhysical(point, clamp: false));
+        if (!_canInteract())
+        {
+            EndHover(resetCursor: true);
+            return;
+        }
+        var word = HitTest(_document, point, requireInsideScope: true);
         SetOverText(word is not null);
+        var cursor = word is null ? Cursors.Cross : Cursors.IBeam;
+        if (!ReferenceEquals(_coordinateRoot.Cursor, cursor)) _coordinateRoot.Cursor = cursor;
         if (ReferenceEquals(word, _hovered)) return;
         _hovered = word;
-        _coordinateRoot.Cursor = word is null ? Cursors.Cross : Cursors.IBeam;
         if (_selection is null) RenderHighlights(word is null ? [] : [word.BoundsPx], hover: true);
     }
 
-    internal void EndHover()
+    internal void EndHover(bool resetCursor = false)
     {
         if (_disposed || _gestureDocument is not null) return;
         SetOverText(false);
+        if (resetCursor && ReferenceEquals(_coordinateRoot.Cursor, Cursors.IBeam)) _coordinateRoot.Cursor = Cursors.Cross;
         if (_hovered is null) return;
         _hovered = null;
         if (_selection is null) RenderHighlights([], hover: true);
     }
 
     internal void Dismiss(bool animate = true)
+    {
+        var wasSelected = _selection is not null;
+        ClearSelectionState(animate);
+        if (wasSelected) _selectionActiveChanged?.Invoke(false);
+    }
+
+    private void ClearSelectionState(bool animate = true)
     {
         ReleaseCapture();
         _gestureDocument = null;
@@ -157,6 +201,17 @@ internal sealed class TextSelectionOverlayController : IDisposable
         _actionPublished = false;
         _visual.Toolbar.Hide(animate);
         _visual.HighlightLayer.Children.Clear();
+    }
+
+    private static OcrDocument? ScopeDocument(OcrDocument? document, GdiRectangle? scope) =>
+        scope is { } region ? document?.Within(region) : document;
+
+    private OcrWord? HitTest(OcrDocument? document, Point point, bool requireInsideScope)
+    {
+        if (document is null) return null;
+        var physical = _mapper.ToPhysical(point, clamp: false);
+        if (requireInsideScope && _scope is { } scope && !scope.Contains(physical)) return null;
+        return _hitTester.HitTest(document, physical);
     }
 
     internal void CancelGesture()
