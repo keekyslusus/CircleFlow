@@ -1,0 +1,63 @@
+name: downloads-badge
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  release:
+    types: [published]
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/downloads-badge.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update downloads badge JSON
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          # Exclude Velopack's hourly update feed so auto-update checks do not inflate downloads.
+          total=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | .assets[] | select(.name != "releases.win.json") | .download_count' \
+            | awk '{s += $1} END {print s + 0}')
+
+          if [ "$total" -ge 1000000 ]; then
+            msg=$(awk -v n="$total" 'BEGIN { v = n / 1000000; s = (v >= 10) ? sprintf("%.0fM", v) : sprintf("%.1fM", v); sub(/\.0M$/, "M", s); print s }')
+          elif [ "$total" -ge 1000 ]; then
+            msg=$(awk -v n="$total" 'BEGIN { v = n / 1000; s = (v >= 10) ? sprintf("%.0fk", v) : sprintf("%.1fk", v); sub(/\.0k$/, "k", s); print s }')
+          else
+            msg="$total"
+          fi
+
+          mkdir -p /tmp/badge-work
+          cd /tmp/badge-work
+
+          jq -n --arg msg "$msg" \
+            '{schemaVersion: 1, label: "downloads", message: $msg, color: "6750A4"}' \
+            > downloads.json
+
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+          if git clone --depth 1 --branch badges --single-branch "$remote" /tmp/badge-current 2>/dev/null; then
+            if cmp -s downloads.json /tmp/badge-current/downloads.json; then
+              echo "Downloads badge unchanged ($msg)."
+              exit 0
+            fi
+          fi
+
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan badges
+          git add downloads.json
+          git commit -q -m "Update downloads badge ($msg)"
+          git push -q --force "$remote" HEAD:refs/heads/badges
+          echo "Updated downloads badge to $msg."
