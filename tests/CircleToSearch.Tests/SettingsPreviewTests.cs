@@ -1095,6 +1095,42 @@ public sealed class SettingsPreviewTests
     });
 
     [Fact]
+    public void Dropdowns_trim_long_selected_labels_with_ellipsis_and_keep_popup_items_readable() => OnSta(time =>
+    {
+        var harness = new TestSettingsWindow();
+        var window = harness.CreateView().Window;
+        try
+        {
+            window.Show();
+            Find<RadioButton>(window, "Nav_text").IsChecked = true;
+            time.Advance(300);
+            var combo = Find<ComboBox>(window, "TranslationLanguage");
+            var firstItem = (ComboBoxItem)combo.Items[0];
+            firstItem.Content = "Match system (Русский)";
+            combo.SelectedIndex = 0;
+            window.UpdateLayout();
+
+            var contentSite = (ContentPresenter)combo.Template.FindName("ContentSite", combo);
+            var selectedText = Assert.IsType<TextBlock>(VisualTreeHelper.GetChild(contentSite, 0));
+            Assert.Equal(TextTrimming.CharacterEllipsis, selectedText.TextTrimming);
+            Assert.Equal(TextWrapping.NoWrap, selectedText.TextWrapping);
+            Assert.True(selectedText.ActualWidth <= contentSite.ActualWidth + LayoutRoundingTolerance(window));
+
+            combo.IsDropDownOpen = true;
+            Pump();
+            var surface = (FrameworkElement)combo.Template.FindName("DropdownSurface", combo);
+            surface.UpdateLayout();
+            var itemText = VisualChildren(firstItem).OfType<TextBlock>().Single();
+            Assert.Equal(TextTrimming.CharacterEllipsis, itemText.TextTrimming);
+            Assert.Equal(TextWrapping.NoWrap, itemText.TextWrapping);
+            Assert.True(itemText.ActualWidth > selectedText.ActualWidth);
+            Assert.True(surface.ActualWidth >= combo.ActualWidth);
+            combo.IsDropDownOpen = false;
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void App_language_is_hidden_when_only_English_is_delivered() => OnSta(time =>
     {
         var languages = Path.Combine(TestOutputPaths.TempDirectory, "languages-" + Guid.NewGuid().ToString("N"));
