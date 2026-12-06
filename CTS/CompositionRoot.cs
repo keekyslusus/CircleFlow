@@ -277,6 +277,14 @@ public static class CompositionRoot
         var environments = new WebViewEnvironmentFactory(paths, strings, notifier);
         var searchBrowserDispatcher = new StaDispatcher(SearchBrowserThreadName);
         rollback.Own(searchBrowserDispatcher, searchBrowserDispatcher.StopAsync);
+        var browserClipboardCopy = new ClipboardCopyService(
+            Win32Clipboard.SetText,
+            toast =>
+            {
+                if (toast.Tone == ToastTone.Error) notifier.ShowError(strings.PluginTitle, toast.Message);
+                else notifier.ShowMessage(strings.PluginTitle, toast.Message);
+            },
+            strings);
         var searchBrowserHost = rollback.Replace(searchBrowserDispatcher, new SearchBrowserHost(
             paths.ExtensionArchivePath,
             paths.CosmeticFiltersPath,
@@ -285,7 +293,9 @@ public static class CompositionRoot
             searchBrowserDispatcher,
             () => environments.CreateAsync(paths.SearchProfileDirectory, enableExtensions: true),
             (content, anchor, lightTheme) => CreateSearchBrowserWindowView(
-                strings, content, anchor, lightTheme)));
+                strings, content, anchor, lightTheme),
+            strings: strings,
+            clipboardCopy: browserClipboardCopy));
         var visualSearchRollback = rollback.Own(new ResourceRollbackScope(log));
         var pinterestSimulation = new PinterestSimulation(strings);
         var providerHttpClient = visualSearchRollback.Own(

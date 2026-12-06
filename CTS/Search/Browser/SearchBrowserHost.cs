@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using CircleToSearch.Capture;
 using CircleToSearch.Interop;
 using CircleToSearch.Ui;
 using Microsoft.Web.WebView2.Core;
@@ -21,6 +22,8 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
     private readonly Func<Task<CoreWebView2Environment>> _createEnvironment;
     private readonly Func<FrameworkElement, POINT, bool, SearchBrowserWindowView> _createWindowView;
     private readonly TimeSpan _shutdownTimeout;
+    private readonly UiStrings? _strings;
+    private readonly ClipboardCopyService? _clipboardCopy;
     private readonly SemaphoreSlim _showGate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private readonly object _lifecycleGate = new();
@@ -43,7 +46,9 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
         IStaDispatcher dispatcher,
         Func<Task<CoreWebView2Environment>> createEnvironment,
         Func<FrameworkElement, POINT, bool, SearchBrowserWindowView> createWindowView,
-        TimeSpan? shutdownTimeout = null)
+        TimeSpan? shutdownTimeout = null,
+        UiStrings? strings = null,
+        ClipboardCopyService? clipboardCopy = null)
     {
         _extensionArchivePath = extensionArchivePath;
         _filtersPath = filtersPath;
@@ -53,6 +58,8 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
         _createEnvironment = createEnvironment;
         _createWindowView = createWindowView;
         _shutdownTimeout = shutdownTimeout ?? ShutdownTimeout;
+        _strings = strings;
+        _clipboardCopy = clipboardCopy;
         if (_shutdownTimeout < TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(shutdownTimeout));
     }
@@ -453,28 +460,88 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
         }
     }
 
-    private static void OnContextMenuRequested(object? sender, CoreWebView2ContextMenuRequestedEventArgs args)
+    internal static string? TryGetCopyablePageUrl(string? uri) =>
+        Uri.TryCreate(uri, UriKind.Absolute, out var parsed) &&
+        (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps)
+            ? parsed.AbsoluteUri
+            : null;
+
+    internal static int FindCopyPageUrlInsertIndex(
+        IReadOnlyList<(string Name, bool IsSeparator)> items,
+        out bool insertLeadingSeparator)
+    {
+        for (var index = 0; index < items.Count; index++)
+        {
+            if (items[index].Name == "saveAs")
+            {
+                insertLeadingSeparator = false;
+                return index;
+            }
+        }
+        insertLeadingSeparator = items.Count > 0 && !items[^1].IsSeparator;
+        return items.Count;
+    }
+
+    internal bool HandleCopyPageUrlShortcut(Key key, ModifierKeys modifiers, bool isRepeat, string? uri)
+    {
+        if (key != Key.C || modifiers != (ModifierKeys.Control | ModifierKeys.Shift)) return false;
+        if (!isRepeat) TryCopyPageUrl(uri);
+        return true;
+    }
+
+    internal bool TryCopyPageUrl(string? uri)
+    {
+        if (_clipboardCopy is null) return false;
+        var pageUrl = TryGetCopyablePageUrl(uri);
+        return pageUrl is not null && _clipboardCopy.TryCopy(pageUrl);
+    }
+
+    private void OnContextMenuRequested(object? sender, CoreWebView2ContextMenuRequestedEventArgs args)
     {
         for (var index = args.MenuItems.Count - 1; index >= 0; index--)
         {
             if (args.MenuItems[index].Name == "openLinkInNewWindow")
                 args.MenuItems.RemoveAt(index);
         }
+        if (_environment is null || _strings is null || _clipboardCopy is null) return;
+        var pageUrl = TryGetCopyablePageUrl(args.ContextMenuTarget.PageUri)
+            ?? TryGetCopyablePageUrl((sender as CoreWebView2)?.Source);
+        if (pageUrl is null) return;
+        var snapshot = args.MenuItems
+            .Select(item => (item.Name, item.Kind == CoreWebView2ContextMenuItemKind.Separator))
+            .ToArray();
+        var insertIndex = FindCopyPageUrlInsertIndex(snapshot, out var insertLeadingSeparator);
+        var copyItem = _environment.CreateContextMenuItem(
+            _strings.BrowserCopyPageUrl, null, CoreWebView2ContextMenuItemKind.Command);
+        copyItem.CustomItemSelected += (_, _) => _clipboardCopy.TryCopy(pageUrl);
+        if (insertLeadingSeparator)
+        {
+            var separator = _environment.CreateContextMenuItem(
+                string.Empty, null, CoreWebView2ContextMenuItemKind.Separator);
+            args.MenuItems.Insert(insertIndex++, separator);
+        }
+        args.MenuItems.Insert(insertIndex, copyItem);
     }
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs args)
     {
         var key = args.Key == Key.System ? args.SystemKey : args.Key;
+        var modifiers = args.KeyboardDevice.Modifiers;
         if (key == Key.Left &&
-            (args.KeyboardDevice.Modifiers & ModifierKeys.Alt) != 0 &&
+            (modifiers & ModifierKeys.Alt) != 0 &&
             _webView?.CoreWebView2 is { CanGoBack: true } core)
         {
             core.GoBack();
             args.Handled = true;
             return;
         }
+        if (HandleCopyPageUrlShortcut(key, modifiers, args.IsRepeat, _webView?.CoreWebView2?.Source))
+        {
+            args.Handled = true;
+            return;
+        }
         if (key != Key.Escape &&
-            (key != Key.W || (args.KeyboardDevice.Modifiers & ModifierKeys.Control) == 0)) return;
+            (key != Key.W || (modifiers & ModifierKeys.Control) == 0)) return;
 
         args.Handled = true;
         var window = (Window)sender;

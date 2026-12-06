@@ -1,5 +1,8 @@
+using System.Windows.Input;
+using CircleToSearch.Capture;
 using CircleToSearch.Search;
 using CircleToSearch.Search.Browser;
+using CircleToSearch.Ui;
 using Microsoft.Web.WebView2.Core;
 using System.Diagnostics;
 using Xunit;
@@ -147,11 +150,81 @@ public sealed class SearchBrowserHostTests
         Assert.Equal(1, dispatcher.StopCalls);
     }
 
+    [Theory]
+    [InlineData("https://example.com/search?q=test", "https://example.com/search?q=test")]
+    [InlineData("http://localhost:8080/page#top", "http://localhost:8080/page#top")]
+    [InlineData("about:blank", null)]
+    [InlineData("chrome-extension://abcdef/popup.html", null)]
+    [InlineData("data:text/html,hello", null)]
+    [InlineData("javascript:void(0)", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Copyable_page_url_accepts_only_http_and_https(string? input, string? expected) =>
+        Assert.Equal(expected, SearchBrowserHost.TryGetCopyablePageUrl(input));
+
+    [Fact]
+    public void Copy_page_url_menu_item_inserts_before_save_as_or_after_a_separator()
+    {
+        var pageMenu = new (string Name, bool IsSeparator)[]
+        {
+            ("back", false), ("reload", false), ("", true), ("saveAs", false), ("print", false),
+        };
+        Assert.Equal(3, SearchBrowserHost.FindCopyPageUrlInsertIndex(pageMenu, out var pageSeparator));
+        Assert.False(pageSeparator);
+
+        var linkMenu = new (string Name, bool IsSeparator)[]
+        {
+            ("copyLinkLocation", false), ("saveLinkAs", false),
+        };
+        Assert.Equal(2, SearchBrowserHost.FindCopyPageUrlInsertIndex(linkMenu, out var linkSeparator));
+        Assert.True(linkSeparator);
+
+        var trailingSeparatorMenu = new (string Name, bool IsSeparator)[]
+        {
+            ("copy", false), ("", true),
+        };
+        Assert.Equal(2, SearchBrowserHost.FindCopyPageUrlInsertIndex(trailingSeparatorMenu, out var trailingSeparator));
+        Assert.False(trailingSeparator);
+
+        Assert.Equal(0, SearchBrowserHost.FindCopyPageUrlInsertIndex([], out var emptySeparator));
+        Assert.False(emptySeparator);
+    }
+
+    [Fact]
+    public void Ctrl_shift_c_copies_current_page_url_without_conflicting_with_ctrl_c()
+    {
+        var copied = new List<string>();
+        var toasts = new List<ToastNotification>();
+        var clipboard = new ClipboardCopyService(copied.Add, toasts.Add, TestUiStrings.English);
+        var dispatcher = new TestStaDispatcher();
+        using var host = CreateHost(dispatcher, clipboardCopy: clipboard);
+
+        Assert.False(host.HandleCopyPageUrlShortcut(
+            Key.C, ModifierKeys.Control, isRepeat: false, "https://example.com/page"));
+        Assert.Empty(copied);
+
+        Assert.True(host.HandleCopyPageUrlShortcut(
+            Key.C, ModifierKeys.Control | ModifierKeys.Shift, isRepeat: false, "https://example.com/page"));
+        Assert.Equal(["https://example.com/page"], copied);
+        var toast = Assert.Single(toasts);
+        Assert.Equal(ToastTone.Success, toast.Tone);
+        Assert.Contains("https://example.com/page", toast.Message);
+
+        Assert.True(host.HandleCopyPageUrlShortcut(
+            Key.C, ModifierKeys.Control | ModifierKeys.Shift, isRepeat: true, "https://example.com/page"));
+        Assert.Single(copied);
+
+        Assert.True(host.HandleCopyPageUrlShortcut(
+            Key.C, ModifierKeys.Control | ModifierKeys.Shift, isRepeat: false, "about:blank"));
+        Assert.Single(copied);
+    }
+
     private static SearchBrowserHost CreateHost(
         TestStaDispatcher dispatcher,
         Func<Task<CoreWebView2Environment>>? createEnvironment = null,
         TimeSpan? shutdownTimeout = null,
-        Action? viewCreated = null)
+        Action? viewCreated = null,
+        ClipboardCopyService? clipboardCopy = null)
     {
         var directory = Path.Combine(
             TestOutputPaths.TempDirectory,
@@ -170,6 +243,8 @@ public sealed class SearchBrowserHostTests
                 viewCreated?.Invoke();
                 throw new InvalidOperationException("This test must not create a view.");
             },
-            shutdownTimeout);
+            shutdownTimeout,
+            TestUiStrings.English,
+            clipboardCopy);
     }
 }

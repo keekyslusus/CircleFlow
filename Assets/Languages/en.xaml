@@ -114,6 +114,7 @@
     <system:String x:Key="plugin_circletosearch_search_failed">The search failed: {0}</system:String>
     <system:String x:Key="plugin_circletosearch_search_browser_window_title">CircleFlow: {0}</system:String>
     <system:String x:Key="plugin_circletosearch_search_browser_show_failed">{0} results could not be shown in the embedded browser.</system:String>
+    <system:String x:Key="plugin_circletosearch_browser_copy_page_url">Copy page link</system:String>
     <system:String x:Key="plugin_circletosearch_text_copy">Copy</system:String>
     <system:String x:Key="plugin_circletosearch_shortcut_hint">{0} ({1})</system:String>
     <system:String x:Key="plugin_circletosearch_text_search">Search</system:String>
