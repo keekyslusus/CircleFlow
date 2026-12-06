@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  Run instant reverse image search with <strong>Google Lens, Yandex Images, Pinterest, and trace.moe</strong>, copy or translate on-screen text with built-in <strong>Windows OCR</strong>, scan QR codes, ask <strong>Gemini</strong>, or recognize songs playing from system audio with <strong>Shazam</strong>.
+  Reverse image search with <strong>Google Lens, Yandex Images, Pinterest, and trace.moe</strong>, copy or translate on-screen text with <strong>Windows OCR</strong>, scan QR codes, ask <strong>Gemini</strong>, or recognize music with <strong>Shazam</strong>.
 </p>
 
 ## Features
@@ -77,7 +77,8 @@
 
 ## Install
 
-Download [`CircleFlow-win-Setup`](https://github.com/keekyslusus/CircleFlow/releases/latest) and run it. The installer is not code-signed, so Windows SmartScreen may ask you to confirm with **More info -> Run anyway**.
+Download [`CircleFlow-win-Setup`](https://github.com/keekyslusus/CircleFlow/releases/latest) and run it.<br>
+The installer is not code-signed, so Windows SmartScreen may ask you to confirm with **More info -> Run anyway**.
 
 
 ## Requirements
@@ -88,7 +89,7 @@ Download [`CircleFlow-win-Setup`](https://github.com/keekyslusus/CircleFlow/rele
 
 ## Privacy
 
-CircleFlow has no telemetry or developer servers. Data is sent directly to the third-party service you choose, only when you trigger a feature. See [`PRIVACY.md`](./PRIVACY.md) for the full breakdown of what is sent where and what is stored locally.
+CircleFlow has no telemetry. Data is sent directly to the third-party service you choose, only when you trigger a feature.<br>See [`PRIVACY.md`](./PRIVACY.md) for the full breakdown of what is sent where and what is stored locally.
 
 
 ## License
