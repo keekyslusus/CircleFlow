@@ -29,7 +29,7 @@ internal sealed class OverlayFramePaceProbe
 
     internal bool IsFinished { get; private set; }
 
-    public static void StartOnCurrentThread(PluginLog log)
+    public static OverlayFramePaceProbe StartOnCurrentThread(PluginLog log)
     {
         var dispatcher = Dispatcher.CurrentDispatcher;
         var probe = new OverlayFramePaceProbe(log, TimeProvider.System, RenderCapability.Tier >> 16);
@@ -42,6 +42,7 @@ internal sealed class OverlayFramePaceProbe
             CompositionTarget.Rendering -= onRendering;
             dispatcher.ShutdownStarted -= onShutdown;
         };
+        return probe;
     }
 
     internal void RecordFrame()

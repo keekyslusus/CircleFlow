@@ -34,6 +34,7 @@ public static class CompositionRoot
 {
     internal const string HotkeyThreadName = "CircleToSearch hotkey";
     internal const string SearchBrowserThreadName = "CircleToSearch WebView2";
+    internal const string OverlayThreadName = "CircleToSearch overlay";
     internal const bool TranslationMemoryProfilingEnabled = false;
 
     internal sealed record OverlayControllerDependencies(
@@ -456,10 +457,15 @@ public static class CompositionRoot
         var overlayControllerFactory = new OverlayControllerFactory(
             context => CreateOverlayControllers(context, overlayControllerDependencies));
         var overlayWindowFactory = new OverlayWindowFactory(overlayControllerFactory);
+        var overlayDispatcher = new StaDispatcher(OverlayThreadName);
+        rollback.Own(overlayDispatcher, overlayDispatcher.StopAsync);
+        var overlaySessionFactory = rollback.Replace(
+            overlayDispatcher,
+            new OverlaySessionFactory(log, new PointerMonitorCapture(), overlayWindowFactory, overlayDispatcher));
         var imageSave = new ImageSaveService(
             action => Application.Current.Dispatcher.InvokeAsync(action).Task, strings, notifier);
         var workflow = new OverlaySessionWorkflow(
-            new OverlaySessionFactory(log, new PointerMonitorCapture(), overlayWindowFactory),
+            overlaySessionFactory,
             visualSearch,
             (overlay, cancellation) => new OverlayMusicSession(
                 overlay, musicRecognition, musicResultPresenter, log, cancellation),
@@ -492,7 +498,8 @@ public static class CompositionRoot
             translationLifetime.StopAsync,
             visualSearchLifetime.StopAsync,
             log,
-            lensOcrHttpClient);
+            lensOcrHttpClient,
+            overlaySessionFactory.StopAsync);
         var runtime = rollback.TransferAllTo(new AppRuntime(coordinator, lifetime, settings, providerSelection, ocrLanguages,
             musicHistory, musicResultPresenter, sounds, images));
 

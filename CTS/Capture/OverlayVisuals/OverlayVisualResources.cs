@@ -201,8 +201,19 @@ internal static class OverlayVisualResources
     internal static Effect? GetButtonShadow(Button button) =>
         (Effect?)button.GetValue(ButtonShadowEffectProperty);
 
-    internal static void SetButtonShadow(Button button, Effect? effect) =>
+    internal static void SetButtonShadow(Button button, Effect? effect)
+    {
+        var previous = GetButtonShadow(button);
+        if (!ReferenceEquals(previous, effect)) StopButtonShadowAnimations(previous);
         button.SetValue(ButtonShadowEffectProperty, effect);
+    }
+
+    internal static void StopButtonShadowAnimations(Effect? effect)
+    {
+        if (effect is not DropShadowEffect shadow || shadow.IsFrozen) return;
+        shadow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, null);
+        shadow.BeginAnimation(DropShadowEffect.OpacityProperty, null);
+    }
 
     internal static void ApplyButtonTemplate(
         Button button,

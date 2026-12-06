@@ -74,11 +74,14 @@ public sealed class OverlayWindow : Window
     private bool _entranceRipplePending;
     private bool _resourcesDisposed;
     private bool _focusMovedByKeyboard;
+    private bool _shutdownFinished;
     private DispatcherTimer? _inputSwitcherCheck;
 
     internal OverlayInteractionMode Mode => _interaction.Mode;
 
     internal bool FrameTransferred { get; private set; }
+
+    internal bool ShutdownDispatcherOnClose { get; set; } = true;
 
     internal OverlayVisual VisualState => _visual;
 
@@ -675,7 +678,7 @@ public sealed class OverlayWindow : Window
             ApplyModeTransition(OverlayInteractionMode.Closing);
             Outcome = OverlayOutcome.MusicRecognition();
             IsHitTestVisible = false;
-            Dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
+            FinishShutdown();
             return;
         }
         ApplyModeTransition(OverlayInteractionMode.Listening);
@@ -933,8 +936,29 @@ public sealed class OverlayWindow : Window
 
     private void FinishShutdown()
     {
+        if (_shutdownFinished) return;
+        _shutdownFinished = true;
         DisposeVisualResources();
-        Dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
+        if (ShutdownDispatcherOnClose)
+        {
+            Dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
+            return;
+        }
+
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished) Close();
+        }, DispatcherPriority.Background);
+    }
+
+    internal void ReleaseVisualTree()
+    {
+        _shutdownFinished = true;
+        DisposeVisualResources();
+        _visual.Selection.Screenshot.Source = null;
+        _visual.Root.BeginAnimation(OpacityProperty, null);
+        BeginAnimation(OpacityProperty, null);
+        Content = null;
     }
 
     private void PublishCancel()

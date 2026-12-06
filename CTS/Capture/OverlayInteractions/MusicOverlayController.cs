@@ -195,6 +195,7 @@ internal sealed class MusicOverlayController : IDisposable
         ClearResultVisual();
         _activity?.Dispose();
         _activity = null;
+        OverlayVisualResources.StopButtonShadowAnimations(OverlayVisualResources.GetButtonShadow(_visual.Button));
         _visual.LoadingIndicator.Dispose();
         _visual.Waveform.Dispose();
     }

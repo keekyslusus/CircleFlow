@@ -41,7 +41,7 @@ internal sealed class OverlaySession : IOverlaySession
 
     public void Attach(OverlayWindow window)
     {
-        _window = window;
+        Volatile.Write(ref _window, window);
     }
 
     public void Publish(IOverlayCommand command)
@@ -70,8 +70,8 @@ internal sealed class OverlaySession : IOverlaySession
 
     public Task ReportAudioAsync(MusicVisualizationFrame frame, CancellationToken cancellationToken)
     {
-        var window = _window;
-        if (window is null || Volatile.Read(ref _disposed) != 0)
+        var window = Volatile.Read(ref _window);
+        if (window is null || Volatile.Read(ref _disposed) != 0 || _closed.Task.IsCompleted)
             return Task.CompletedTask;
 
         lock (_audioGate)
@@ -94,7 +94,7 @@ internal sealed class OverlaySession : IOverlaySession
                 latest = _latestFrame;
                 _audioPostPending = 0;
             }
-            if (Volatile.Read(ref _disposed) == 0) window.ReportAudio(latest);
+            if (Volatile.Read(ref _disposed) == 0 && !_closed.Task.IsCompleted) window.ReportAudio(latest);
         }, DispatcherPriority.Render, cancellationToken).Task.ContinueWith(
             task =>
             {
@@ -135,7 +135,7 @@ internal sealed class OverlaySession : IOverlaySession
 
     public async Task CloseAsync()
     {
-        var window = _window;
+        var window = Volatile.Read(ref _window);
         if (window is null || _closed.Task.IsCompleted) return;
         var dispatcher = window.Dispatcher;
         if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
@@ -145,7 +145,10 @@ internal sealed class OverlaySession : IOverlaySession
         }
         await InvokeWhileDispatcherAliveAsync(
             dispatcher,
-            window.CloseFromSession,
+            () =>
+            {
+                if (!_closed.Task.IsCompleted) window.CloseFromSession();
+            },
             DispatcherPriority.Send,
             CancellationToken.None).ConfigureAwait(false);
         await _closed.Task.ConfigureAwait(false);
@@ -156,10 +159,11 @@ internal sealed class OverlaySession : IOverlaySession
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         try
         {
+            var window = Volatile.Read(ref _window);
             try { await CloseAsync().ConfigureAwait(false); }
             catch (TaskCanceledException) { }
-            catch (InvalidOperationException) when (_window?.Dispatcher.HasShutdownStarted == true) { }
-            if (_window is not null) await _closed.Task.ConfigureAwait(false);
+            catch (InvalidOperationException) when (window?.Dispatcher.HasShutdownStarted == true) { }
+            if (window is not null) await _closed.Task.ConfigureAwait(false);
         }
         finally
         {
@@ -171,15 +175,19 @@ internal sealed class OverlaySession : IOverlaySession
 
     private Task InvokeAsync(Action<OverlayWindow> action, CancellationToken cancellationToken)
     {
-        var window = _window ?? throw new InvalidOperationException("The overlay session is not ready.");
-        if (Volatile.Read(ref _disposed) != 0 ||
-            _closed.Task.IsCompleted ||
-            window.Dispatcher.HasShutdownStarted ||
-            window.Dispatcher.HasShutdownFinished)
+        var window = Volatile.Read(ref _window);
+        if (Volatile.Read(ref _disposed) != 0 || _closed.Task.IsCompleted)
+            return Task.CompletedTask;
+        if (window is null)
+            throw new InvalidOperationException("The overlay session is not ready.");
+        if (window.Dispatcher.HasShutdownStarted || window.Dispatcher.HasShutdownFinished)
             return Task.CompletedTask;
         return InvokeWhileDispatcherAliveAsync(
             window.Dispatcher,
-            () => action(window),
+            () =>
+            {
+                if (Volatile.Read(ref _disposed) == 0 && !_closed.Task.IsCompleted) action(window);
+            },
             DispatcherPriority.Normal,
             cancellationToken);
     }
@@ -217,6 +225,7 @@ internal sealed class OverlaySession : IOverlaySession
 
     internal void Complete(Exception? exception = null)
     {
+        Volatile.Write(ref _window, null);
         var channelCompleted = _commands.Writer.TryComplete(exception);
         _closed.TrySetResult();
         if (channelCompleted)

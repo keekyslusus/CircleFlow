@@ -9,6 +9,7 @@ internal sealed class PluginRuntimeLifetime
     private readonly Func<Task, Task> _stopTranslation;
     private readonly Func<Task> _stopVisualSearch;
     private readonly IDisposable? _cloudOcrHttpClient;
+    private readonly Func<Task>? _stopOverlay;
     private readonly PluginLog _log;
     private readonly object _gate = new();
     private Task? _stopTask;
@@ -21,7 +22,8 @@ internal sealed class PluginRuntimeLifetime
         Func<Task, Task> stopTranslation,
         Func<Task> stopVisualSearch,
         PluginLog log,
-        IDisposable? cloudOcrHttpClient = null)
+        IDisposable? cloudOcrHttpClient = null,
+        Func<Task>? stopOverlay = null)
     {
         _stopSession = stopSession;
         _stopHotkey = stopHotkey;
@@ -30,6 +32,7 @@ internal sealed class PluginRuntimeLifetime
         _stopTranslation = stopTranslation;
         _stopVisualSearch = stopVisualSearch;
         _cloudOcrHttpClient = cloudOcrHttpClient;
+        _stopOverlay = stopOverlay;
         _log = log;
     }
 
@@ -72,8 +75,11 @@ internal sealed class PluginRuntimeLifetime
                 _cloudOcrHttpClient.Dispose();
                 return Task.CompletedTask;
             }, operations);
+        var overlay = _stopOverlay is null
+            ? Task.CompletedTask
+            : StopAfterSessionAsync(session, "stop-overlay", _stopOverlay, operations);
 
-        await Task.WhenAll(hotkey, browser, translation, music, visualSearch, cloudOcr).ConfigureAwait(false);
+        await Task.WhenAll(hotkey, browser, translation, music, visualSearch, cloudOcr, overlay).ConfigureAwait(false);
         operations.ThrowIfFailed();
     }
 

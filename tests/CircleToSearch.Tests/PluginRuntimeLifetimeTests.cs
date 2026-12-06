@@ -170,6 +170,24 @@ public sealed class PluginRuntimeLifetimeTests
         Assert.True(disposed.Task.IsCompleted);
     }
 
+    [Fact]
+    public async Task Overlay_dispatcher_is_stopped_after_session_settles()
+    {
+        var session = Gate();
+        var overlayStopped = Gate();
+        var lifetime = new PluginRuntimeLifetime(
+            () => session.Task, () => Task.CompletedTask, () => Task.CompletedTask,
+            () => Task.CompletedTask, _ => Task.CompletedTask, () => Task.CompletedTask,
+            NewLog(),
+            stopOverlay: () => { overlayStopped.TrySetResult(); return Task.CompletedTask; });
+        var stopping = lifetime.StopAsync();
+        await Task.Delay(30);
+        Assert.False(overlayStopped.Task.IsCompleted);
+        session.SetResult();
+        await stopping.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(overlayStopped.Task.IsCompleted);
+    }
+
     private sealed class CallbackDisposable(Action onDispose) : IDisposable
     {
         public void Dispose() => onDispose();

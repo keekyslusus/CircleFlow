@@ -304,6 +304,51 @@ public sealed class MusicOverlayVisualTests
         Assert.Null(failure);
     }
 
+    [Fact]
+    public void Listening_halo_pulse_stops_all_animations_on_restore_and_dispose()
+    {
+        var failure = RunOnSta(() =>
+        {
+            using var time = ManualAnimationClock.Install();
+            var root = OverlayVisualFactory.CreateRoot(
+                null,
+                new Size(640, 400),
+                32,
+                lightTheme: false,
+                TestUiStrings.English);
+
+            MusicOverlayVisualPresenter.SetListeningState(
+                root.Music, listening: true, lightTheme: false, animationsEnabled: true);
+            var animatedHalo = Assert.IsType<System.Windows.Media.Effects.DropShadowEffect>(
+                OverlayVisualResources.GetButtonShadow(root.Music.Button));
+            time.Advance(260);
+            Assert.True(animatedHalo.HasAnimatedProperties);
+
+            MusicOverlayVisualPresenter.SetListeningState(
+                root.Music, listening: false, lightTheme: false, animationsEnabled: true);
+            Assert.False(DependencyPropertyHelper.GetValueSource(
+                animatedHalo, System.Windows.Media.Effects.DropShadowEffect.BlurRadiusProperty).IsAnimated);
+            time.Advance(220);
+            Assert.False(animatedHalo.HasAnimatedProperties);
+
+            MusicOverlayVisualPresenter.SetListeningState(
+                root.Music, listening: true, lightTheme: false, animationsEnabled: true);
+            var disposedHalo = Assert.IsType<System.Windows.Media.Effects.DropShadowEffect>(
+                OverlayVisualResources.GetButtonShadow(root.Music.Button));
+            time.Advance(260);
+            Assert.True(disposedHalo.HasAnimatedProperties);
+
+            OverlayVisualResources.StopButtonShadowAnimations(OverlayVisualResources.GetButtonShadow(root.Music.Button));
+            Assert.False(disposedHalo.HasAnimatedProperties);
+
+            root.Music.LoadingIndicator.Dispose();
+            root.Music.Waveform.Dispose();
+            root.Effects.SceneRipples.Dispose();
+        });
+
+        Assert.Null(failure);
+    }
+
     private static Exception? RunOnSta(Action action)
     {
         Exception? failure = null;

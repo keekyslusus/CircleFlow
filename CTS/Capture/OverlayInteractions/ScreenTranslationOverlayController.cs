@@ -249,6 +249,7 @@ internal sealed class ScreenTranslationOverlayController : IDisposable
         _disposed = true;
         _action.Button.Click -= OnTranslate;
         CancelForClosing();
+        OverlayVisualResources.StopButtonShadowAnimations(OverlayVisualResources.GetButtonShadow(_action.Button));
         _action.LoadingIndicator.Dispose();
     }
 

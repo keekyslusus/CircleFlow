@@ -591,6 +591,74 @@ public sealed class ScreenTranslationOverlayControllerTests
         Assert.Null(failure);
     }
 
+    [Fact]
+    public void Translation_halo_pulse_stops_all_animations_on_restore_and_dispose()
+    {
+        var failure = RunOnSta(() =>
+        {
+            using var time = ManualAnimationClock.Install();
+            var visual = OverlayVisualFactory.CreateRoot(
+                Source(640, 400),
+                new Size(640, 400),
+                32,
+                lightTheme: false,
+                TestUiStrings.English);
+            using var activity = new OverlayActivityPresenter(
+                visual.ActivityHost,
+                () => false,
+                new OverlayBackdropSampler(visual.Selection));
+            var commands = new List<IOverlayCommand>();
+            var targetLanguage = "en";
+            using var controller = new ScreenTranslationOverlayController(
+                visual.TranslationAction,
+                activity,
+                visual.TranslationOverlay,
+                visual.Bottom,
+                visual.Effects,
+                visual.Root,
+                TestUiStrings.English,
+                () => true,
+                () => { },
+                () => targetLanguage,
+                commands.Add,
+                _ => { },
+                _ => { },
+                () => true,
+                lightTheme: false,
+                visual.Selection.Screenshot,
+                (_, _) => { });
+
+            Click(visual.TranslationAction.Button);
+            var animatedHalo = Assert.IsType<System.Windows.Media.Effects.DropShadowEffect>(
+                OverlayVisualResources.GetButtonShadow(visual.TranslationAction.Button));
+            time.Advance(260);
+            Assert.True(animatedHalo.HasAnimatedProperties);
+
+            var request = Assert.IsType<ScreenTranslationRequested>(Assert.Single(commands));
+            controller.ShowResult(new(request.RequestId, Source(640, 400)));
+            Assert.False(DependencyPropertyHelper.GetValueSource(
+                animatedHalo, System.Windows.Media.Effects.DropShadowEffect.BlurRadiusProperty).IsAnimated);
+            time.Advance(220);
+            Assert.False(animatedHalo.HasAnimatedProperties);
+
+            Click(visual.TranslationAction.Button);
+            targetLanguage = "de";
+            Click(visual.TranslationAction.Button);
+            var disposedHalo = Assert.IsType<System.Windows.Media.Effects.DropShadowEffect>(
+                OverlayVisualResources.GetButtonShadow(visual.TranslationAction.Button));
+            time.Advance(260);
+            Assert.True(disposedHalo.HasAnimatedProperties);
+
+            controller.Dispose();
+            Assert.False(disposedHalo.HasAnimatedProperties);
+
+            visual.Music.LoadingIndicator.Dispose();
+            visual.Music.Waveform.Dispose();
+            visual.Effects.SceneRipples.Dispose();
+        });
+        Assert.Null(failure);
+    }
+
     private static BitmapSource Source(int width, int height)
     {
         var stride = width * 4;

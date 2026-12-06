@@ -202,6 +202,9 @@ internal static class MusicOverlayVisualPresenter
         }
 
         var from = current.Opacity;
+        var blur = current.BlurRadius;
+        current.BeginAnimation(DropShadowEffect.BlurRadiusProperty, null);
+        current.BlurRadius = blur;
         current.BeginAnimation(DropShadowEffect.OpacityProperty, null);
         current.Opacity = 0;
         var exit = OverlayVisualResources.Animate(from, 0, TimeSpan.FromMilliseconds(180));

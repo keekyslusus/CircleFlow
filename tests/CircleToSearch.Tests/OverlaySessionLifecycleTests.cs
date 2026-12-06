@@ -12,6 +12,7 @@ using Xunit;
 
 namespace CircleToSearch.Tests;
 
+[Trait("Category", "Slow")]
 public sealed class OverlaySessionLifecycleTests
 {
     private static readonly SearchProviderDescriptor[] Providers =
@@ -55,7 +56,7 @@ public sealed class OverlaySessionLifecycleTests
         var frame = new Bitmap(640, 400);
         var monitor = new Rectangle(0, 0, 640, 400);
         var windowFactory = new CrashAfterSelectionWindowFactory();
-        var sessionFactory = new OverlaySessionFactory(
+        await using var sessionFactory = new OverlaySessionFactory(
             new PluginLog(directory),
             new SingleCapture(new PointerMonitorCaptureResult(
                 monitor,
@@ -63,7 +64,8 @@ public sealed class OverlaySessionLifecycleTests
                 1,
                 new System.Drawing.Point(320, 200),
                 frame)),
-            windowFactory);
+            windowFactory,
+            new StaDispatcher("test overlay crash hold"));
         var opened = await sessionFactory.OpenAsync(
                 new OverlayLaunchOptions(
                     new OverlayOptions(8, 12),
@@ -119,6 +121,195 @@ public sealed class OverlaySessionLifecycleTests
         Assert.Throws<ArgumentException>(() => frame.GetHbitmap());
     }
 
+    [Fact]
+    public async Task Repeated_sessions_reuse_one_dispatcher_thread_and_release_closed_windows()
+    {
+        var directory = TestOutputPaths.NewTempDirectory(
+            nameof(Repeated_sessions_reuse_one_dispatcher_thread_and_release_closed_windows));
+        var monitor = new Rectangle(0, 0, 640, 400);
+        var windowFactory = new TrackingWindowFactory();
+        await using var sessionFactory = new OverlaySessionFactory(
+            new PluginLog(directory),
+            new FactoryCapture(() => new PointerMonitorCaptureResult(
+                monitor,
+                monitor,
+                1,
+                new System.Drawing.Point(320, 200),
+                new Bitmap(640, 400))),
+            windowFactory,
+            new StaDispatcher("test overlay reuse"));
+
+        var threadIds = new HashSet<int>();
+        var dispatchers = new HashSet<Dispatcher>();
+        var weakWindows = new List<WeakReference<OverlayWindow>>();
+        var weakFrames = new List<WeakReference<System.Windows.Media.Imaging.BitmapSource>>();
+
+        for (var iteration = 0; iteration < 5; iteration++)
+        {
+            var opened = await OpenAndCloseSessionAsync(sessionFactory, windowFactory);
+            threadIds.Add(opened.ThreadId);
+            dispatchers.Add(opened.Dispatcher);
+            weakWindows.Add(opened.Window);
+            weakFrames.Add(opened.Frame);
+        }
+
+        var sharedDispatcher = Assert.Single(dispatchers);
+        Assert.Single(threadIds);
+        Assert.False(sharedDispatcher.HasShutdownStarted);
+
+        var collected = await WaitForAllCollectedAsync(weakWindows, weakFrames, sharedDispatcher, TimeSpan.FromSeconds(5));
+        Assert.True(collected, "Closed overlay windows or frozen frames were still rooted on the persistent dispatcher.");
+
+        await sessionFactory.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(sharedDispatcher.HasShutdownFinished);
+        var paceLogs = File.ReadAllLines(Path.Combine(directory, "plugin.log"))
+            .Count(line => line.Contains("OverlayFramePaceProbe", StringComparison.Ordinal));
+        Assert.Equal(5, paceLogs);
+    }
+
+    [Fact]
+    public async Task Persistent_dispatcher_recovers_after_unhandled_exception_and_opens_next_session()
+    {
+        var directory = TestOutputPaths.NewTempDirectory(
+            nameof(Persistent_dispatcher_recovers_after_unhandled_exception_and_opens_next_session));
+        var monitor = new Rectangle(0, 0, 640, 400);
+        var windowFactory = new TrackingWindowFactory();
+        await using var sessionFactory = new OverlaySessionFactory(
+            new PluginLog(directory),
+            new FactoryCapture(() => new PointerMonitorCaptureResult(
+                monitor,
+                monitor,
+                1,
+                new System.Drawing.Point(320, 200),
+                new Bitmap(640, 400))),
+            windowFactory,
+            new StaDispatcher("test overlay recovery"));
+
+        var firstReady = windowFactory.ExpectNextWindow();
+        var first = await sessionFactory.OpenAsync(LaunchOptions(), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(first);
+        var firstWindow = await firstReady.WaitAsync(TimeSpan.FromSeconds(5));
+        var firstThreadId = firstWindow.Dispatcher.Thread.ManagedThreadId;
+
+        await using (first)
+        {
+            _ = firstWindow.Dispatcher.BeginInvoke(
+                () => throw new InvalidOperationException("simulated overlay crash"),
+                DispatcherPriority.ContextIdle);
+
+            var closed = await Assert.ThrowsAsync<ChannelClosedException>(
+                () => first.ReadCommandAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+            var failure = Assert.IsType<InvalidOperationException>(closed.InnerException);
+            Assert.Equal("simulated overlay crash", failure.Message);
+        }
+
+        var secondReady = windowFactory.ExpectNextWindow();
+        var second = await sessionFactory.OpenAsync(LaunchOptions(), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(second);
+        var secondWindow = await secondReady.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(firstThreadId, secondWindow.Dispatcher.Thread.ManagedThreadId);
+        Assert.Same(firstWindow.Dispatcher, secondWindow.Dispatcher);
+
+        await second.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await second.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Stop_completes_pending_open_with_null_and_rejects_new_opens()
+    {
+        var directory = TestOutputPaths.NewTempDirectory(
+            nameof(Stop_completes_pending_open_with_null_and_rejects_new_opens));
+        var dispatcher = new TestStaDispatcher();
+        await using var sessionFactory = new OverlaySessionFactory(
+            new PluginLog(directory),
+            new FactoryCapture(() => throw new InvalidOperationException("capture should not run")),
+            new TrackingWindowFactory(),
+            dispatcher);
+
+        var pending = sessionFactory.OpenAsync(LaunchOptions(), CancellationToken.None);
+        Assert.False(pending.IsCompleted);
+
+        await sessionFactory.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Null(await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Null(await sessionFactory.OpenAsync(LaunchOptions(), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(1, dispatcher.StopCalls);
+    }
+
+    private static async Task<(
+        int ThreadId,
+        Dispatcher Dispatcher,
+        WeakReference<OverlayWindow> Window,
+        WeakReference<System.Windows.Media.Imaging.BitmapSource> Frame)>
+        OpenAndCloseSessionAsync(OverlaySessionFactory factory, TrackingWindowFactory windowFactory)
+    {
+        var nextWindow = windowFactory.ExpectNextWindow();
+        var session = await factory.OpenAsync(LaunchOptions(), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(session);
+        await using (session)
+        {
+            var window = await nextWindow.WaitAsync(TimeSpan.FromSeconds(5));
+            var threadId = window.Dispatcher.Thread.ManagedThreadId;
+            var dispatcher = window.Dispatcher;
+            var weakWindow = new WeakReference<OverlayWindow>(window);
+            var weakFrame = await dispatcher.InvokeAsync(() =>
+                new WeakReference<System.Windows.Media.Imaging.BitmapSource>(
+                    Assert.IsAssignableFrom<System.Windows.Media.Imaging.BitmapSource>(
+                        window.VisualState.Selection.Screenshot.Source)));
+            await session.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            return (threadId, dispatcher, weakWindow, weakFrame);
+        }
+    }
+
+    private static async Task<bool> WaitForAllCollectedAsync(
+        IReadOnlyList<WeakReference<OverlayWindow>> windows,
+        IReadOnlyList<WeakReference<System.Windows.Media.Imaging.BitmapSource>> frames,
+        Dispatcher dispatcher,
+        TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            // Flush idle dispatcher work so WPF releases any transient close/focus references on that thread.
+            await dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            if (windows.All(reference => !reference.TryGetTarget(out _)) &&
+                frames.All(reference => !reference.TryGetTarget(out _)))
+                return true;
+            await Task.Delay(25);
+        }
+        return false;
+    }
+
+    private static OverlayLaunchOptions LaunchOptions() => new(
+        new OverlayOptions(8, 12),
+        TestUiStrings.English,
+        Providers,
+        SearchProviderIds.GoogleLens);
+
+    private static void RunDispatcherLoop(OverlaySession session)
+    {
+        Exception? failure = null;
+        try
+        {
+            Dispatcher.Run();
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+            throw;
+        }
+        finally
+        {
+            session.Complete(failure);
+        }
+    }
+
     private static void RunCrashingOverlay(
         string logDirectory,
         TaskCompletionSource<OverlaySession> ready,
@@ -151,7 +342,7 @@ public sealed class OverlaySessionLifecycleTests
             ready.TrySetResult(session);
             try
             {
-                OverlaySessionFactory.RunDispatcherLoop(session);
+                RunDispatcherLoop(session);
             }
             catch (InvalidOperationException exception) when (exception.Message == "simulated dispatcher failure")
             {
@@ -183,6 +374,46 @@ public sealed class OverlaySessionLifecycleTests
     private sealed class SingleCapture(PointerMonitorCaptureResult result) : IPointerMonitorCapture
     {
         public PointerMonitorCaptureResult? Capture() => result;
+    }
+
+    private sealed class FactoryCapture(Func<PointerMonitorCaptureResult?> capture) : IPointerMonitorCapture
+    {
+        public PointerMonitorCaptureResult? Capture() => capture();
+    }
+
+    private sealed class TrackingWindowFactory : IOverlayWindowFactory
+    {
+        private TaskCompletionSource<OverlayWindow>? _next;
+
+        public Task<OverlayWindow> ExpectNextWindow()
+        {
+            _next = new TaskCompletionSource<OverlayWindow>(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _next.Task;
+        }
+
+        public OverlayWindow Create(
+            Bitmap frame,
+            Rectangle monitor,
+            Rectangle workArea,
+            double scale,
+            OverlayLaunchOptions options,
+            Action<IOverlayCommand> publishCommand,
+            System.Drawing.Point entranceOrigin)
+        {
+            var window = new OverlayWindow(
+                frame,
+                monitor,
+                workArea,
+                scale,
+                options,
+                publishCommand,
+                TestOverlayControllers.CreateFactory(),
+                overscan: false,
+                entranceOrigin: entranceOrigin);
+            var target = Interlocked.Exchange(ref _next, null);
+            target?.TrySetResult(window);
+            return window;
+        }
     }
 
     private sealed class CrashAfterSelectionWindowFactory : IOverlayWindowFactory

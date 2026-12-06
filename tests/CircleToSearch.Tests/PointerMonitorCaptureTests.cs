@@ -1,5 +1,6 @@
 using CircleToSearch.Capture;
 using CircleToSearch.Capture.OverlayInteractions;
+using CircleToSearch.Interop;
 using CircleToSearch.Search;
 using Xunit;
 using GdiBitmap = System.Drawing.Bitmap;
@@ -14,10 +15,11 @@ public sealed class PointerMonitorCaptureTests
     public async Task Session_factory_returns_null_when_capture_fails()
     {
         var directory = TestOutputPaths.NewTempDirectory(nameof(Session_factory_returns_null_when_capture_fails));
-        var factory = new OverlaySessionFactory(
+        await using var factory = new OverlaySessionFactory(
             new PluginLog(directory),
             new StubCapture(() => null),
-            WindowFactory());
+            WindowFactory(),
+            new StaDispatcher("test overlay capture fail"));
 
         var session = await factory.OpenAsync(LaunchOptions(), CancellationToken.None)
             .WaitAsync(TimeSpan.FromSeconds(5));
@@ -31,7 +33,7 @@ public sealed class PointerMonitorCaptureTests
         var directory = TestOutputPaths.NewTempDirectory(nameof(Session_factory_disposes_frame_when_canceled_after_capture));
         using var cancellation = new CancellationTokenSource();
         var frame = new GdiBitmap(64, 48);
-        var factory = new OverlaySessionFactory(
+        await using var factory = new OverlaySessionFactory(
             new PluginLog(directory),
             new StubCapture(() =>
             {
@@ -43,7 +45,8 @@ public sealed class PointerMonitorCaptureTests
                     new GdiPoint(10, 10),
                     frame);
             }),
-            WindowFactory());
+            WindowFactory(),
+            new StaDispatcher("test overlay canceled capture"));
 
         var session = await factory.OpenAsync(LaunchOptions(), cancellation.Token)
             .WaitAsync(TimeSpan.FromSeconds(5));
