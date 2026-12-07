@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
@@ -109,6 +110,10 @@ public sealed class OverlayVisualCompositionTests
             Assert.Same(visual.Actions.Chip, visual.Actions.Tray.Children[0]);
             Assert.Same(visual.TranslationAction.Button, visual.Actions.Tray.Children[1]);
             Assert.Same(visual.Music.Button, visual.Actions.Tray.Children[2]);
+            Assert.Equal(TestUiStrings.English.MusicRecognitionAction, visual.Music.Button.ToolTip);
+            Assert.Equal(
+                TestUiStrings.English.MusicRecognitionAction,
+                AutomationProperties.GetName(visual.Music.Button));
             Assert.Empty(visual.Bottom.ProviderMenuLayer.Children);
             Assert.Null(visual.Actions.Chip.Effect);
             var chipLayers = Assert.IsType<Grid>(visual.Actions.Chip.Child);

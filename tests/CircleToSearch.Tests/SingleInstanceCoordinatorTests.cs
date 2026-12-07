@@ -244,13 +244,12 @@ public sealed class SingleInstanceCoordinatorTests
     });
 
     [Fact]
-    public void Session_identity_is_stable_and_contains_the_current_user() => OnOwnerThread(() =>
+    public void Session_identity_contains_the_current_user_and_session() => OnOwnerThread(() =>
     {
         using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
         Assert.StartsWith("Local\\CircleFlow." + identity.User!.Value + ".", SingleInstanceCoordinator.CurrentSessionName);
         using var process = Process.GetCurrentProcess();
         Assert.EndsWith("." + process.SessionId, SingleInstanceCoordinator.CurrentSessionName);
-        Assert.Equal(SingleInstanceCoordinator.CurrentSessionName, SingleInstanceCoordinator.CurrentSessionName);
     });
 
     [Fact]

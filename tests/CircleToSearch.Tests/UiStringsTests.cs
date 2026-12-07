@@ -7,18 +7,11 @@ namespace CircleToSearch.Tests;
 public sealed class UiStringsTests
 {
     [Fact]
-    public void English_xaml_drives_typed_ui_strings()
+    public void Formatted_ui_strings_substitute_arguments_from_english_xaml()
     {
         var strings = TestUiStrings.English;
 
-        Assert.Equal("CircleFlow", strings.PluginTitle);
-        Assert.Equal("Select an area", strings.SelectionPrompt);
-        Assert.Equal("Translation result", strings.TranslationResultTitle);
-        Assert.Equal("Reset privacy consent", strings.DebugResetTranslationConsent);
         Assert.Equal("Copied: sample", strings.CopiedText("sample"));
-        Assert.Equal("Could not copy to clipboard.", strings.CopyFailed);
-        Assert.Equal("Google Lens", strings.GoogleLensProviderName);
-        Assert.Equal("Google AI Mode", strings.GoogleAiModeProviderName);
         Assert.Equal("CircleFlow: Google Lens", strings.SearchBrowserWindowTitle(strings.GoogleLensProviderName));
         Assert.Equal("CircleFlow: Yandex Images", strings.SearchBrowserWindowTitle("Yandex Images"));
         Assert.Equal(

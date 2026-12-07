@@ -11,7 +11,7 @@ public sealed class AudioWaveformVisual : FrameworkElement, IDisposable
     internal const int BarCount = 6;
     internal const double BarWidth = 7;
     internal const double BarGap = 10;
-    internal const double BarGroupWidth = BarCount * BarWidth + (BarCount - 1) * BarGap;
+    private const double BarGroupWidth = BarCount * BarWidth + (BarCount - 1) * BarGap;
     private const double BaseBarHeight = 8;
     private const double LevelSensitivity = 1.534;
     private static readonly double[] MaximumBarHeights = [22, 31, 40, 36, 30, 22];

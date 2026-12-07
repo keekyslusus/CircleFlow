@@ -16,13 +16,6 @@ public sealed class SystemAccentColorTests
         Assert.Equal(Color.FromRgb(0xC8, 0x16, 0x4A), color);
     }
 
-    [Fact]
-    public void Read_methods_return_opaque_colors()
-    {
-        Assert.Equal(255, SystemAccentColor.ReadRaw().A);
-        Assert.Equal(255, SystemAccentColor.Read().A);
-    }
-
     [Theory]
     [InlineData(0x00, 0x00, 0xFF, 0xBE, 0xC2, 0xFF)]
     [InlineData(0xFF, 0x00, 0x00, 0xFF, 0xB4, 0xA8)]

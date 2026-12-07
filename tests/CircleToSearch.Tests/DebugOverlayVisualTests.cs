@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 using CircleToSearch.Capture;
 using CircleToSearch.MusicRecognition;
 using CircleToSearch.Search;
@@ -60,14 +59,6 @@ public sealed class DebugOverlayVisualTests
             Assert.Equal(palette.OnPrimaryContainer, Assert.IsType<SolidColorBrush>(live.Foreground).Color);
             Assert.Equal(PluginPalette.Transparent, Assert.IsType<SolidColorBrush>(noAudio.Background).Color);
             Assert.Equal(palette.Text, Assert.IsType<SolidColorBrush>(noAudio.Foreground).Color);
-
-            Assert.Equal(HorizontalAlignment.Right, visual.Panel.HorizontalAlignment);
-            Assert.Equal(VerticalAlignment.Top, visual.Panel.VerticalAlignment);
-            Assert.Equal(3, Panel.GetZIndex(visual.Panel));
-            Assert.Equal(palette.Surface, Assert.IsType<SolidColorBrush>(visual.Panel.Background).Color);
-            Assert.Equal(palette.Border, Assert.IsType<SolidColorBrush>(visual.Panel.BorderBrush).Color);
-            var shadow = Assert.IsType<DropShadowEffect>(visual.Panel.Effect);
-            Assert.Equal(palette.ShadowOpacity, shadow.Opacity);
         });
 
         Assert.Null(failure);

@@ -91,18 +91,7 @@ public sealed class LassoPathSamplerTests
         sampler.Add(new Point(10, 10));
 
         Assert.False(sampler.AddFinal(new Point(10, 10)));
-        Assert.Single(sampler.Points);
-    }
-
-    [Fact]
-    public void Click_without_movement_keeps_a_single_point()
-    {
-        var sampler = new LassoPathSampler(minDistancePx: 3);
-
-        sampler.Add(new Point(42, 42));
-        sampler.AddFinal(new Point(42, 42));
-
-        Assert.Equal([new Point(42, 42)], sampler.Points);
+        Assert.Equal([new Point(10, 10)], sampler.Points);
     }
 
     [Fact]

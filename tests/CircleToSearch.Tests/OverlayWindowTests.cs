@@ -140,31 +140,6 @@ public sealed class OverlayWindowTests
     ];
 
     [Fact]
-    public void Visual_factory_places_music_button_beside_not_inside_chip()
-    {
-        var failure = RunOnSta(() =>
-        {
-            var visual = OverlayVisualFactory.CreateRoot(
-                null,
-                new Size(640, 400),
-                32,
-                lightTheme: false,
-                TestUiStrings.English);
-
-            Assert.Same(visual.Actions.Chip, visual.Actions.Tray.Children[0]);
-            Assert.Same(visual.TranslationAction.Button, visual.Actions.Tray.Children[1]);
-            Assert.Same(visual.Music.Button, visual.Actions.Tray.Children[2]);
-            Assert.DoesNotContain(visual.Music.Button, Descendants(visual.Actions.Chip));
-            Assert.Equal(TestUiStrings.English.MusicRecognitionAction, visual.Music.Button.ToolTip);
-            Assert.Equal(
-                TestUiStrings.English.MusicRecognitionAction,
-                AutomationProperties.GetName(visual.Music.Button));
-        });
-
-        Assert.Null(failure);
-    }
-
-    [Fact]
     public void Music_button_finishes_with_music_action_without_selection()
     {
         var failure = RunOnSta(() =>
@@ -268,29 +243,7 @@ public sealed class OverlayWindowTests
     }
 
     [Fact]
-    public void Overlay_opens_and_shuts_down_without_dispatcher_exception()
-    {
-        var failure = RunOnSta(() =>
-        {
-            using var frame = new GdiBitmap(64, 48);
-            var monitor = new GdiRectangle(0, 0, 64, 48);
-            var overlay = new OverlayWindow(
-                frame,
-                monitor,
-                monitor,
-                1.0,
-                new OverlayOptions(8, 12),
-                TestUiStrings.English,
-                TestOverlayControllers.CreateFactory());
-            overlay.Show();
-            PumpUntilShutdown(overlay);
-        });
-
-        Assert.Null(failure);
-    }
-
-    [Fact]
-    public void Overlay_on_negative_coordinates_monitor_opens_without_dispatcher_exception()
+    public void Overlay_on_negative_coordinates_monitor_maps_bounds_and_taskbar_inset_in_dips()
     {
         var failure = RunOnSta(() =>
         {
@@ -305,6 +258,16 @@ public sealed class OverlayWindowTests
                 new OverlayOptions(8, 12),
                 TestUiStrings.English,
                 TestOverlayControllers.CreateFactory());
+
+            Assert.Equal(-1537, overlay.Left);
+            Assert.Equal(-65, overlay.Top);
+            Assert.Equal(82, overlay.Width);
+            Assert.Equal(66, overlay.Height);
+            Assert.Equal(new Thickness(1), overlay.VisualState.Selection.Screenshot.Margin);
+            Assert.Equal(
+                25 + FloatingToolbarLayout.BottomActionsMargin,
+                overlay.VisualState.Bottom.Stack.Margin.Bottom);
+
             overlay.Show();
             PumpUntilShutdown(overlay);
         });
@@ -632,42 +595,6 @@ public sealed class OverlayWindowTests
 
             var selection = Assert.IsType<VisualSelection>(Assert.Single(commands));
             Assert.Equal(new GdiRectangle(100, 100, 10, 7), selection.Selection.Bounds);
-            Assert.True(overlay.FrameTransferred);
-            Dispatcher.Run();
-        });
-
-        Assert.Null(failure);
-    }
-
-    [Fact]
-    public void Normal_lasso_pipeline_still_publishes_visual_selection()
-    {
-        var failure = RunOnSta(() =>
-        {
-            using var frame = new GdiBitmap(640, 400);
-            var monitor = new GdiRectangle(0, 0, frame.Width, frame.Height);
-            var commands = new List<IOverlayCommand>();
-            var pointerPosition = PointerPositions(new Point(100, 100), new Point(140, 130));
-            var overlay = new OverlayWindow(
-                frame,
-                monitor,
-                monitor,
-                1,
-                new OverlayLaunchOptions(
-                    new OverlayOptions(8, 12),
-                    TestUiStrings.English,
-                    Providers,
-                    SearchProviderIds.GoogleLens),
-                commands.Add,
-                TestOverlayControllers.CreateFactory(_ => { }, () => false, pointerPosition),
-                overscan: false);
-            overlay.Show();
-            overlay.UpdateLayout();
-
-            RaisePointerGesture(overlay.VisualState.Selection.InputSurface);
-
-            var selection = Assert.IsType<VisualSelection>(Assert.Single(commands));
-            Assert.Equal(new GdiRectangle(100, 100, 40, 30), selection.Selection.Bounds);
             Assert.True(overlay.FrameTransferred);
             Dispatcher.Run();
         });

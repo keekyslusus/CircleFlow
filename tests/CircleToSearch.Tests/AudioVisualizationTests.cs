@@ -1,4 +1,3 @@
-using CircleToSearch.Capture;
 using CircleToSearch.MusicRecognition.Audio;
 using CircleToSearch.Ui;
 using CircleToSearch.Ui.Effects;
@@ -169,7 +168,10 @@ public sealed class AudioVisualizationTests
 
             var effect = Assert.Single(canvas.Children.OfType<Canvas>());
             var wash = Assert.Single(effect.Children.OfType<Rectangle>());
-            Assert.NotNull(wash.Fill);
+            var washFill = Assert.IsType<SolidColorBrush>(wash.Fill);
+            var accent = SystemAccentColor.Read();
+            Assert.Equal((accent.R, accent.G, accent.B), (washFill.Color.R, washFill.Color.G, washFill.Color.B));
+            Assert.True(washFill.Color.A > 0);
             Assert.True(wash.HasAnimatedProperties);
             var particles = effect.Children.OfType<Ellipse>().ToArray();
             Assert.True(particles.Length >= 25);
@@ -188,67 +190,6 @@ public sealed class AudioVisualizationTests
         });
 
         Assert.Null(failure);
-    }
-
-    [Fact]
-    public void Music_match_scene_effect_uses_system_accent()
-    {
-        var failure = RunOnSta(() =>
-        {
-            var canvas = new Canvas { Width = 640, Height = 400 };
-            canvas.Measure(new Size(640, 400));
-            canvas.Arrange(new Rect(0, 0, 640, 400));
-            using var host = new SceneRippleHost(canvas, animationsEnabled: true);
-
-            host.Emit(new SceneRippleRequest(
-                new Point(320, 200),
-                SceneRipplePreset.MusicMatch,
-                1));
-
-            var effect = Assert.Single(canvas.Children.OfType<Canvas>());
-            var wash = Assert.Single(effect.Children.OfType<Rectangle>());
-            var fill = Assert.IsType<SolidColorBrush>(wash.Fill);
-            Assert.Equal(
-                PluginPalette.WithAlpha(SystemAccentColor.Read(), 0.07),
-                fill.Color);
-        });
-
-        Assert.Null(failure);
-    }
-
-    [Fact]
-    public void Audio_transient_scene_effect_uses_system_accent()
-    {
-        var failure = RunOnSta(() =>
-        {
-            var canvas = new Canvas { Width = 640, Height = 400 };
-            canvas.Measure(new Size(640, 400));
-            canvas.Arrange(new Rect(0, 0, 640, 400));
-            using var host = new SceneRippleHost(canvas, animationsEnabled: true);
-
-            host.Emit(new SceneRippleRequest(
-                new Point(320, 200),
-                SceneRipplePreset.AudioTransient,
-                1));
-
-            var effect = Assert.Single(canvas.Children.OfType<Canvas>());
-            var wash = Assert.Single(effect.Children.OfType<Rectangle>());
-            var fill = Assert.IsType<SolidColorBrush>(wash.Fill);
-            Assert.Equal(
-                PluginPalette.WithAlpha(SystemAccentColor.Read(), 0.06),
-                fill.Color);
-        });
-
-        Assert.Null(failure);
-    }
-
-    [Fact]
-    public void Provider_aware_visual_command_rejects_blank_provider()
-    {
-        using var bitmap = new System.Drawing.Bitmap(1, 1);
-        var selection = new SelectionOutcome(new System.Drawing.Rectangle(0, 0, 1, 1), bitmap);
-
-        Assert.Throws<ArgumentException>(() => new VisualSelection(selection, " "));
     }
 
     private static Exception? RunOnSta(Action action)

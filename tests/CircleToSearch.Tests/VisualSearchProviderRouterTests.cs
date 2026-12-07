@@ -14,11 +14,13 @@ public sealed class VisualSearchProviderRouterTests
         int expectedYandexCalls)
     {
         using var harness = new RouterHarness();
+        using var cancellation = new CancellationTokenSource();
 
-        var routed = await harness.Router.PrepareAsync(requestedId, [1], CancellationToken.None);
+        var routed = await harness.Router.PrepareAsync(requestedId, [1], cancellation.Token);
 
         Assert.Equal(expectedGoogleCalls, harness.Google.Calls);
         Assert.Equal(expectedYandexCalls, harness.Yandex.Calls);
+        Assert.Equal(cancellation.Token, expectedGoogleCalls == 1 ? harness.Google.LastToken : harness.Yandex.LastToken);
         Assert.False(routed.UsedFallback);
     }
 
@@ -116,20 +118,6 @@ public sealed class VisualSearchProviderRouterTests
 
         Assert.Equal("factory failed", exception.Message);
         Assert.Equal(0, defaultFactoryCalls);
-    }
-
-    [Fact]
-    public async Task Search_passes_the_original_cancellation_token()
-    {
-        using var harness = new RouterHarness();
-        using var cancellation = new CancellationTokenSource();
-
-        await harness.Router.PrepareAsync(
-            SearchProviderIds.GoogleLens,
-            [1],
-            cancellation.Token);
-
-        Assert.Equal(cancellation.Token, harness.Google.LastToken);
     }
 
     [Fact]

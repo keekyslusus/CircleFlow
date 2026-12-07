@@ -7,21 +7,36 @@ namespace CircleToSearch.Tests;
 public sealed class MusicRecognitionSimulatorTests
 {
     [Theory]
-    [InlineData(MusicDebugScenario.NoMatch, MusicRecognitionStatus.NoMatch)]
-    [InlineData(MusicDebugScenario.NoAudio, MusicRecognitionStatus.NoAudio)]
-    [InlineData(MusicDebugScenario.DeviceError, MusicRecognitionStatus.DeviceError)]
-    [InlineData(MusicDebugScenario.ServiceError, MusicRecognitionStatus.ServiceError)]
-    [InlineData(MusicDebugScenario.RateLimited, MusicRecognitionStatus.RateLimited)]
-    public async Task Scenario_returns_expected_local_outcome(
+    [InlineData(MusicDebugScenario.NoMatch, MusicRecognitionStatus.NoMatch, false)]
+    [InlineData(MusicDebugScenario.NoAudio, MusicRecognitionStatus.NoAudio, true)]
+    [InlineData(MusicDebugScenario.DeviceError, MusicRecognitionStatus.DeviceError, true)]
+    [InlineData(MusicDebugScenario.ServiceError, MusicRecognitionStatus.ServiceError, false)]
+    [InlineData(MusicDebugScenario.RateLimited, MusicRecognitionStatus.RateLimited, false)]
+    public async Task Scenario_emits_expected_frames_and_returns_local_outcome(
         MusicDebugScenario scenario,
-        MusicRecognitionStatus expected)
+        MusicRecognitionStatus expected,
+        bool silentFrames)
     {
-        var simulator = new MusicRecognitionSimulator(TestUiStrings.English, TimeSpan.Zero);
+        var progress = new RecordingProgress();
+        var simulator = new MusicRecognitionSimulator(
+            TestUiStrings.English,
+            TimeSpan.FromMilliseconds(10),
+            TimeSpan.FromMilliseconds(5));
 
-        var outcome = await simulator.RecognizeAsync(scenario, null, CancellationToken.None);
+        var outcome = await simulator.RecognizeAsync(scenario, progress, CancellationToken.None);
 
         Assert.Equal(expected, outcome.Status);
         Assert.Null(outcome.Recognition);
+        Assert.NotEmpty(progress.Frames);
+        if (silentFrames)
+            Assert.All(progress.Frames, frame =>
+            {
+                Assert.Equal(0, frame.NormalizedLevel);
+                Assert.Equal(0, frame.NormalizedPeak);
+                Assert.False(frame.IsTransient);
+            });
+        else
+            Assert.Contains(progress.Frames, frame => frame.NormalizedLevel > 0);
     }
 
     [Fact]

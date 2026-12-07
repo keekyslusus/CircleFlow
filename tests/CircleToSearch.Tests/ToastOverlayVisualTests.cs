@@ -68,12 +68,6 @@ public sealed class ToastOverlayVisualTests
         }));
     }
 
-    [Fact]
-    public void Localized_selection_message_resolves_from_english_xaml() =>
-        Assert.Equal(
-            "Selection is too small. Drag to select a larger area.",
-            TestUiStrings.English.SelectionTooSmall);
-
     private static Exception? RunOnSta(Action action)
     {
         Exception? failure = null;

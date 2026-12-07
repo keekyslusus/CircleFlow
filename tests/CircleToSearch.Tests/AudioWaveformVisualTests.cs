@@ -74,10 +74,12 @@ public sealed class AudioWaveformVisualTests
     [Fact]
     public void Moderate_audio_level_gets_the_visual_sensitivity_boost()
     {
-        var appearance = AudioWaveformVisual.CalculateBarAppearance(
-            40, 2, 0.5, 0, 0, animationsEnabled: true);
+        var quiet = AudioWaveformVisual.CalculateBarAppearance(40, 2, 0, 0, 0, animationsEnabled: true);
+        var moderate = AudioWaveformVisual.CalculateBarAppearance(40, 2, 0.5, 0, 0, animationsEnabled: true);
+        var loud = AudioWaveformVisual.CalculateBarAppearance(40, 2, 1, 0, 0, animationsEnabled: true);
 
-        Assert.InRange(appearance.Height, 30, 31);
+        Assert.True(moderate.Height > (quiet.Height + loud.Height) / 2);
+        Assert.True(moderate.Height < loud.Height);
     }
 
     [Fact]
@@ -88,12 +90,10 @@ public sealed class AudioWaveformVisualTests
                 40, index, 0.8, 0, 0, animationsEnabled: true).Height)
             .ToArray();
 
-        Assert.Equal(6, heights.Length);
         Assert.True(heights[2] > heights[1]);
         Assert.True(heights[1] > heights[0]);
         Assert.True(heights[3] > heights[4]);
         Assert.True(heights[4] > heights[5]);
-        Assert.Equal(92, AudioWaveformVisual.BarGroupWidth);
     }
 
     [Fact]

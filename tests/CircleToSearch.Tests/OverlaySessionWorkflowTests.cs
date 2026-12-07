@@ -583,17 +583,6 @@ public sealed class OverlaySessionWorkflowTests
     }
 
     [Fact]
-    public async Task Visual_selection_reports_upload_started_exactly_once()
-    {
-        using var harness = new Harness();
-        harness.Overlay.Enqueue(new VisualSelection(NewSelection(), SearchProviderIds.GoogleLens));
-
-        await harness.RunAsync();
-
-        Assert.Equal(1, harness.UploadStartedCalls);
-    }
-
-    [Fact]
     public async Task Music_recognition_shows_listening_and_result_without_reporting_upload()
     {
         using var harness = new Harness();

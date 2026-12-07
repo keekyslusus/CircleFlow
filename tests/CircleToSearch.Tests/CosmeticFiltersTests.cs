@@ -53,8 +53,18 @@ public sealed class CosmeticFiltersTests
     {
         var path = new AppPaths().CosmeticFiltersPath;
         Assert.True(File.Exists(path));
-        Assert.Equal(CosmeticFilters.CreateScript(CosmeticFilters.Parse(File.ReadAllLines(path))),
-            CosmeticFilters.LoadScript(path, new PluginLog(TestOutputPaths.TempDirectory)));
+        var parsed = CosmeticFilters.Parse(File.ReadAllLines(path));
+        Assert.NotEmpty(parsed);
+
+        var directory = Path.Combine(TestOutputPaths.TempDirectory, "CircleFlowFilterTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var script = CosmeticFilters.LoadScript(path, new PluginLog(directory));
+            Assert.NotEqual(CosmeticFilters.CreateScript([]), script);
+            Assert.False(File.Exists(Path.Combine(directory, "plugin.log")));
+        }
+        finally { Directory.Delete(directory, true); }
     }
 
     [Fact]

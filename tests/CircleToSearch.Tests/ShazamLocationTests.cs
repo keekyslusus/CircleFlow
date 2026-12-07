@@ -35,6 +35,18 @@ public sealed class ShazamLocationTests
             Assert.InRange(location.Longitude, -180, 180);
             Assert.Contains(location.Timezone, supportedTimezones);
         });
+
+        int? seenUpperBound = null;
+        var provider = new ShazamLocationProvider(bound =>
+        {
+            seenUpperBound = bound;
+            return bound - 1;
+        });
+        Assert.Equal(ShazamLocationProvider.Profiles[^1], provider.Select());
+        Assert.Equal(ShazamLocationProvider.Profiles.Count, seenUpperBound);
+
+        var randomProvider = new ShazamLocationProvider();
+        Assert.Contains(randomProvider.Select(), ShazamLocationProvider.Profiles);
     }
 
     [Fact]

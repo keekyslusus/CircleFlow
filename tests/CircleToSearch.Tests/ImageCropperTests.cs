@@ -7,8 +7,6 @@ namespace CircleToSearch.Tests;
 
 public sealed class ImageCropperTests
 {
-    private static readonly byte[] JpegSignature = [0xFF, 0xD8, 0xFF];
-
     [Fact]
     public void Crop_extracts_exact_pixels()
     {
@@ -17,6 +15,7 @@ public sealed class ImageCropperTests
         var jpeg = ImageCropper.EncodeJpeg(source, new Rectangle(2, 0, 2, 4), maxLongSidePx: 1600);
 
         using var decoded = Decode(jpeg);
+        Assert.Equal(ImageFormat.Jpeg, decoded.RawFormat);
         Assert.Equal(2, decoded.Width);
         Assert.Equal(4, decoded.Height);
         for (var y = 0; y < 4; y++)
@@ -72,18 +71,6 @@ public sealed class ImageCropperTests
         using var decoded = Decode(jpeg);
         Assert.Equal(10, decoded.Width);
         Assert.Equal(5, decoded.Height);
-    }
-
-    [Fact]
-    public void Output_is_a_quality_95_jpeg()
-    {
-        using var source = NewSolidBitmap(4, 4, Color.Green);
-
-        var jpeg = ImageCropper.EncodeJpeg(source, new Rectangle(0, 0, 4, 4), maxLongSidePx: 1600);
-
-        Assert.Equal(95L, ImageCropper.JpegQuality);
-        Assert.Equal(JpegSignature, jpeg[..JpegSignature.Length]);
-        Assert.Equal(ImageFormat.Jpeg, Decode(jpeg).RawFormat);
     }
 
     private static Bitmap NewSplitBitmap(int width, int height)

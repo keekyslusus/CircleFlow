@@ -7,7 +7,7 @@ using System.Drawing.Imaging;
 
 public static class ImageCropper
 {
-    internal const long JpegQuality = 95L;
+    private const long JpegQuality = 95L;
 
     public static byte[] EncodeJpeg(Bitmap source, Rectangle rect, int maxLongSidePx)
     {

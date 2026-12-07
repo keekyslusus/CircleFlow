@@ -74,7 +74,7 @@ public sealed class HotkeyWindow : IDisposable, IAsyncDisposable
                 registered = NativeMethods.RegisterHotKey(
                     _hwnd,
                     HotkeyId,
-                    RegistrationModifiers(modifiers),
+                    modifiers | NativeMethods.MOD_NOREPEAT,
                     virtualKey);
                 if (!registered) lastError = Marshal.GetLastWin32Error();
             });
@@ -82,9 +82,6 @@ public sealed class HotkeyWindow : IDisposable, IAsyncDisposable
         errorCode = lastError;
         return registered;
     }
-
-    internal static uint RegistrationModifiers(uint modifiers) =>
-        modifiers | NativeMethods.MOD_NOREPEAT;
 
     public bool TryUnregister()
     {

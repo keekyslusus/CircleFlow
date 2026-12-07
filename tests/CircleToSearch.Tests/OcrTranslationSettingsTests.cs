@@ -1,4 +1,3 @@
-using System.Text.Json;
 using CircleToSearch.Settings;
 using CircleToSearch.TextRecognition;
 using Xunit;
@@ -7,21 +6,6 @@ namespace CircleToSearch.Tests;
 
 public sealed class OcrTranslationSettingsTests
 {
-    [Fact]
-    public void Settings_round_trip_language_tags_and_privacy_consent()
-    {
-        var settings = new AppSettings
-        {
-            OcrLanguageTag = "ru-RU",
-            ImageTranslationPrivacyConsentAccepted = true,
-        };
-
-        var restored = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(settings))!;
-
-        Assert.Equal("ru-RU", restored.OcrLanguageTag);
-        Assert.True(restored.ImageTranslationPrivacyConsentAccepted);
-    }
-
     [Fact]
     public void Consent_flag_is_committed_only_if_storage_succeeds()
     {

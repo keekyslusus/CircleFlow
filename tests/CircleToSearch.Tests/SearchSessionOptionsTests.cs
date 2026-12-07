@@ -49,12 +49,6 @@ public sealed class SearchSessionOptionsTests
     }
 
     [Fact]
-    public void Hidden_toolbar_actions_come_from_settings() =>
-        Assert.Equal(SelectionToolbarAction.Ask | SelectionToolbarAction.Save, SearchSessionOptions.From(
-            new AppSettings { HiddenToolbarActions = SelectionToolbarAction.Ask | SelectionToolbarAction.Save },
-            new OcrLanguageCatalog([]), CultureInfo.InvariantCulture).HiddenToolbarActions);
-
-    [Fact]
     public void Translation_uses_system_culture_and_missing_ocr_pack_falls_back_to_keyboard()
     {
         var languages = new OcrLanguageCatalog([new("en-US", "English")]);

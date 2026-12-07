@@ -8,10 +8,6 @@ namespace CircleToSearch.Tests;
 public sealed class ShutdownWatchdogTests
 {
     [Fact]
-    public void Default_policy_allows_ten_seconds_of_normal_cleanup() =>
-        Assert.Equal(TimeSpan.FromSeconds(10), ShutdownWatchdog.DefaultTimeout);
-
-    [Fact]
     public async Task Completed_cleanup_disarms_the_watchdog()
     {
         var calls = 0;

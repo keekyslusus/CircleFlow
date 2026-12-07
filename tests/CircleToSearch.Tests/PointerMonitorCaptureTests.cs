@@ -67,23 +67,30 @@ public sealed class PointerMonitorCaptureTests
     }
 
     [Fact]
-    public void Preserves_negative_monitor_metadata_and_pointer()
+    public void Captures_frame_using_monitor_dimensions_and_negative_bounds()
     {
         var monitor = new GdiRectangle(-1920, -80, 1280, 720);
         var workArea = new GdiRectangle(-1920, -80, 1280, 680);
         var pointer = new GdiPoint(-400, 120);
+        (int Width, int Height)? createdSize = null;
+        GdiRectangle? copiedBounds = null;
+        GdiBitmap? createdFrame = null;
         var capture = new PointerMonitorCapture(
             () => new PointerMonitorMetadata(monitor, workArea, 1.25, pointer),
-            static (width, height) => new GdiBitmap(width, height),
-            static (_, _) => { });
+            (width, height) =>
+            {
+                createdSize = (width, height);
+                createdFrame = new GdiBitmap(width, height);
+                return createdFrame;
+            },
+            (_, bounds) => copiedBounds = bounds);
 
         var result = Assert.IsType<PointerMonitorCaptureResult>(capture.Capture());
         using (result.Frame)
         {
-            Assert.Equal(monitor, result.Monitor);
-            Assert.Equal(workArea, result.WorkArea);
-            Assert.Equal(1.25, result.Scale);
-            Assert.Equal(pointer, result.Pointer);
+            Assert.Equal((1280, 720), createdSize);
+            Assert.Equal(monitor, copiedBounds);
+            Assert.Same(createdFrame, result.Frame);
         }
     }
 

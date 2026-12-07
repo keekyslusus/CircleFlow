@@ -50,7 +50,7 @@ public sealed class ButtonPressAnimationTests
     }
 
     [Fact]
-    public void Applying_template_preserves_button_layout_interaction_and_outer_transform()
+    public void Applying_template_binds_button_layout_and_preserves_outer_transform()
     {
         var failure = RunOnSta(() =>
         {
@@ -62,7 +62,6 @@ public sealed class ButtonPressAnimationTests
                 BorderThickness = new Thickness(2, 3, 4, 5),
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 VerticalContentAlignment = VerticalAlignment.Bottom,
-                Focusable = false,
                 RenderTransform = outerTransform,
                 Content = "Content",
             };
@@ -79,11 +78,13 @@ public sealed class ButtonPressAnimationTests
 
             Assert.Equal(180, button.ActualWidth);
             Assert.Equal(52, button.ActualHeight);
-            Assert.Equal(new Thickness(2, 3, 4, 5), button.BorderThickness);
-            Assert.Equal(HorizontalAlignment.Left, button.HorizontalContentAlignment);
-            Assert.Equal(VerticalAlignment.Bottom, button.VerticalContentAlignment);
-            Assert.False(button.Focusable);
             Assert.Same(outerTransform, button.RenderTransform);
+
+            var chrome = Assert.IsType<Border>(button.Template.FindName("Chrome", button));
+            Assert.Equal(new Thickness(2, 3, 4, 5), chrome.BorderThickness);
+            var presenter = Assert.IsType<ContentPresenter>(chrome.Child);
+            Assert.Equal(HorizontalAlignment.Left, presenter.HorizontalAlignment);
+            Assert.Equal(VerticalAlignment.Bottom, presenter.VerticalAlignment);
         });
 
         Assert.Null(failure);

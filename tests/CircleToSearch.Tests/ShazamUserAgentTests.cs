@@ -8,14 +8,29 @@ namespace CircleToSearch.Tests;
 public sealed class ShazamUserAgentTests
 {
     [Fact]
-    public void Constant_database_contains_only_distinct_pixel_user_agents()
+    public void Provider_selects_from_distinct_pixel_user_agents()
     {
         Assert.NotEmpty(PixelUserAgentProvider.Profiles);
         Assert.Equal(
             PixelUserAgentProvider.Profiles.Count,
             PixelUserAgentProvider.Profiles.Distinct(StringComparer.Ordinal).Count());
         Assert.All(PixelUserAgentProvider.Profiles, userAgent =>
-            Assert.StartsWith("Dalvik/2.1.0 (Linux; U; Android ", userAgent, StringComparison.Ordinal));
+        {
+            Assert.StartsWith("Dalvik/2.1.0 (Linux; U; Android ", userAgent, StringComparison.Ordinal);
+            Assert.Contains("Pixel ", userAgent, StringComparison.Ordinal);
+        });
+
+        int? seenUpperBound = null;
+        var provider = new PixelUserAgentProvider(bound =>
+        {
+            seenUpperBound = bound;
+            return bound - 1;
+        });
+        Assert.Equal(PixelUserAgentProvider.Profiles[^1], provider.Select());
+        Assert.Equal(PixelUserAgentProvider.Profiles.Count, seenUpperBound);
+
+        var randomProvider = new PixelUserAgentProvider();
+        Assert.Contains(randomProvider.Select(), PixelUserAgentProvider.Profiles);
     }
 
     [Fact]
