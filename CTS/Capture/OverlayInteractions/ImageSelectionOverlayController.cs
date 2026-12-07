@@ -16,7 +16,8 @@ internal sealed class ImageSelectionOverlayController : IDisposable
     private readonly FrameworkElement _root;
     private readonly OverlayCoordinateMapper _mapper;
     private readonly SelectionOverlayController _selection;
-    private readonly ScreenTranslationOverlayController _translation;
+    private readonly Action _toggleTranslation;
+    private readonly Func<bool> _isTranslationShown;
     private readonly ClipboardCopyService _clipboard;
     private readonly Func<GdiRectangle, BitmapSource> _cropImage;
     private readonly Func<GdiRectangle, SelectionOutcome> _createSelection;
@@ -39,7 +40,7 @@ internal sealed class ImageSelectionOverlayController : IDisposable
 
     internal ImageSelectionOverlayController(ImageSelectionVisual visual, FrameworkElement root,
         OverlayCoordinateMapper mapper, SelectionOverlayController selection,
-        ScreenTranslationOverlayController translation, ClipboardCopyService clipboard,
+        Action toggleTranslation, Func<bool> isTranslationShown, ClipboardCopyService clipboard,
         Func<GdiRectangle, BitmapSource> cropImage, Func<GdiRectangle, SelectionOutcome> createSelection,
         Action<GdiRectangle> search, Action<IOverlayCommand> publish, Action close, UiStrings strings,
         SelectionToolbarAction hiddenActions = SelectionToolbarAction.None,
@@ -57,7 +58,8 @@ internal sealed class ImageSelectionOverlayController : IDisposable
         _root = root;
         _mapper = mapper;
         _selection = selection;
-        _translation = translation;
+        _toggleTranslation = toggleTranslation;
+        _isTranslationShown = isTranslationShown;
         _clipboard = clipboard;
         _cropImage = cropImage;
         _createSelection = createSelection;
@@ -109,7 +111,6 @@ internal sealed class ImageSelectionOverlayController : IDisposable
         if (_disposed) return;
         Bounds = bounds;
         IsCompleting = false;
-        _translation.SetRegion(bounds);
         _boundsChanged?.Invoke(bounds);
         Refresh(OverlayInteractionMode.Selecting);
     }
@@ -153,7 +154,7 @@ internal sealed class ImageSelectionOverlayController : IDisposable
     private void ShowActionsToolbar(GdiRectangle bounds)
     {
         _visual.Toolbar.SetActionLabel(_visual.TranslateButton,
-            _translation.IsTranslationShown ? _strings.ShowOriginal : _strings.Translate);
+            _isTranslationShown() ? _strings.ShowOriginal : _strings.Translate);
         ShowToolbar(bounds);
         _visual.Toolbar.Surface.IsEnabled = !IsCompleting;
     }
@@ -172,13 +173,12 @@ internal sealed class ImageSelectionOverlayController : IDisposable
     internal void Dismiss()
     {
         var hadBounds = Bounds is not null;
-        if (hadBounds) _translation.CommitVisibleImage();
         Bounds = null;
         _copyTimer.Stop();
         IsCompleting = false;
         _visual.Toolbar.Hide();
-        ResetAskPrompt();
         if (hadBounds) _boundsChanged?.Invoke(null);
+        ResetAskPrompt();
     }
 
     internal bool CloseAskPrompt()
@@ -275,7 +275,7 @@ internal sealed class ImageSelectionOverlayController : IDisposable
     private void OnTranslate(object sender, RoutedEventArgs e)
     {
         if (!CanActOnSelection) return;
-        _translation.Toggle();
+        _toggleTranslation();
         e.Handled = true;
     }
 
@@ -329,7 +329,6 @@ internal sealed class ImageSelectionOverlayController : IDisposable
     private void RemoveScreen()
     {
         var hadBounds = Bounds is not null;
-        _translation.CommitVisibleImage();
         Bounds = null;
         _selection.Cancel();
         if (hadBounds) _boundsChanged?.Invoke(null);

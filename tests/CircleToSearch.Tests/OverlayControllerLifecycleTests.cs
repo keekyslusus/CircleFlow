@@ -39,7 +39,6 @@ public sealed class OverlayControllerLifecycleTests
                 CoordinateRoot: visual.Root,
                 Monitor: bounds,
                 Scale: 1,
-                Options: new OverlayOptions(8, 12),
                 Overscan: false,
                 Providers: [new(SearchProviderIds.TraceMoe, "trace.moe")],
                 SelectedProviderId: SearchProviderIds.TraceMoe,

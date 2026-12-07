@@ -1,6 +1,4 @@
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -51,29 +49,13 @@ public sealed class OverlayWindow : Window
     private readonly UiStrings _strings;
     private readonly OverlayInteractionState _interaction = new();
     private readonly OverlayControllers _controllers;
-    private readonly SelectionOverlayController _selection;
-    private readonly ImageSelectionOverlayController _imageSelection;
-    private readonly TextSelectionOverlayController _textSelection;
-    private readonly PointerGestureRouter _pointer;
-    private readonly OverlayImageTextCoordinator _imageText;
-    private readonly KeyboardInputLanguageSource _inputLanguage;
+    private readonly OverlayModeCoordinator _modes;
+    private readonly OverlayInputRouter _input;
     private readonly KeyboardLanguageSnapshot _initialInputLanguage;
-    private readonly ScreenTranslationOverlayController _translation;
-    private readonly ProviderMenuController _provider;
-    private readonly MusicOverlayController _music;
-    private readonly WidgetOverlayController _widget;
-    private readonly ActionTrayOverlayController _actionTray;
-    private readonly ToastOverlayController _toast;
-    private readonly DebugOverlayController _debug;
-    private readonly SelectionHintOverlayController _selectionHint;
-    private readonly QrCodeOverlayController _qrCodes;
-    private readonly OverlayZoomController? _zoom;
-    private readonly OverlayPenController? _pen;
     private bool _cancelPublished;
     private bool _exitFadeStarted;
     private bool _entranceRipplePending;
     private bool _resourcesDisposed;
-    private bool _focusMovedByKeyboard;
     private bool _shutdownFinished;
     private DispatcherTimer? _inputSwitcherCheck;
 
@@ -84,6 +66,8 @@ public sealed class OverlayWindow : Window
     internal bool ShutdownDispatcherOnClose { get; set; } = true;
 
     internal OverlayVisual VisualState => _visual;
+
+    internal OverlayControllers Controllers => _controllers;
 
     public OverlayOutcome? Outcome { get; private set; }
 
@@ -103,22 +87,19 @@ public sealed class OverlayWindow : Window
         IReadOnlyList<SearchProviderDescriptor>? providers = null,
         string? initialProviderId = null,
         Action<IOverlayCommand>? publishCommand = null,
-        string? ocrLanguageTag = null,
-        string translationTargetLanguageTag = "en",
-        KeyboardLanguageSnapshot inputLanguage = default,
-        string textSearchEngineId = TextSearchEngines.MatchImageSearch,
-        SelectionToolbarAction hiddenToolbarActions = SelectionToolbarAction.None,
-        bool scanQrCodes = false,
-        bool zoom = false,
-        bool pen = false,
-        bool cloudTextRecognition = false)
+        SearchSessionOptions? sessionOptions = null)
     {
+        var session = (sessionOptions ?? new SearchSessionOptions()) with
+        {
+            PaddingPx = options.PaddingPx,
+            LassoMinDiagonalPx = options.MinDiagonalPx,
+        };
         _frame = frame;
         _exitFade = exitFade;
         _clickThroughOnCancel = clickThroughOnCancel;
         _publishCommand = publishCommand;
         _strings = strings;
-        _initialInputLanguage = inputLanguage;
+        _initialInputLanguage = session.InputLanguage;
         _entranceOrigin = entranceOrigin is null
             ? null
             : new Point(
@@ -151,7 +132,6 @@ public sealed class OverlayWindow : Window
                 this,
                 monitor,
                 scale,
-                options,
                 overscan,
                 availableProviders,
                 selectedProviderId,
@@ -173,17 +153,9 @@ public sealed class OverlayWindow : Window
                 scenario => _publishCommand?.Invoke(new MusicDebugScenarioSelected(scenario)),
                 HandleMusicResultCommand,
                 ApplyModeTransition,
-                ocrLanguageTag,
-                translationTargetLanguageTag,
-                inputLanguage,
+                session,
                 () => CancelInternal(),
-                OnSelectionDrawn,
-                textSearchEngineId,
-                hiddenToolbarActions,
-                scanQrCodes,
-                zoom,
-                pen,
-                cloudTextRecognition));
+                OnSelectionDrawn));
         }
         catch
         {
@@ -191,24 +163,25 @@ public sealed class OverlayWindow : Window
             Content = null;
             throw;
         }
-        _selection = _controllers.Selection;
-        _imageSelection = _controllers.ImageSelection;
-        _textSelection = _controllers.TextSelection;
-        _pointer = _controllers.Pointer;
-        _imageText = _controllers.ImageText;
-        _inputLanguage = _controllers.InputLanguage;
-        _translation = _controllers.Translation;
-        _provider = _controllers.Provider;
-        _music = _controllers.Music;
-        _widget = _controllers.Widget;
-        _actionTray = _controllers.ActionTray;
-        _toast = _controllers.Toast;
-        _debug = _controllers.Debug;
-        _selectionHint = _controllers.SelectionHint;
-        _qrCodes = _controllers.QrCodes;
-        _zoom = _controllers.Zoom;
-        if (_zoom is not null) _zoom.ZoomedChanged += OnZoomedChanged;
-        _pen = _controllers.Pen;
+        _modes = new OverlayModeCoordinator(
+            _interaction,
+            _controllers,
+            _visual.Bottom,
+            cursor => Cursor = cursor,
+            RestoreSelectionChrome,
+            FadeToDesktop,
+            () => _fadeScreenshotAfterUnzoom = false);
+        _input = new OverlayInputRouter(
+            _controllers,
+            _visual,
+            _modes,
+            this,
+            cursor => Cursor = cursor,
+            OnSelectionStarted,
+            RestoreSelectionChrome,
+            () => CancelInternal(),
+            _publishCommand is not null);
+        if (_controllers.Zoom is { } zoom) zoom.ZoomedChanged += OnZoomedChanged;
 
         Loaded += OnLoaded;
         PreviewKeyDown += OnPreviewKeyDown;
@@ -251,26 +224,13 @@ public sealed class OverlayWindow : Window
             options.Providers,
             options.InitialProviderId,
             publishCommand,
-            options.SessionOptions.OcrLanguageTag,
-            options.SessionOptions.TranslationTargetLanguageTag,
-            options.SessionOptions.InputLanguage,
-            options.SessionOptions.TextSearchEngineId,
-            options.SessionOptions.HiddenToolbarActions,
-            options.SessionOptions.ScanQrCodes,
-            options.SessionOptions.Zoom,
-            options.SessionOptions.Pen,
-            options.SessionOptions.CloudTextRecognition)
+            options.SessionOptions)
     {
     }
 
     public void CancelFromCoordinator() => Dispatcher.BeginInvoke(new Action(() => CancelInternal()));
 
-    internal void SetDebugPanelOpen(bool open)
-    {
-        _debug.SetOpen(open);
-        if (open) _provider.SetOpen(false);
-        _imageText.SetAvailable(!open && Mode is (OverlayInteractionMode.Selecting or OverlayInteractionMode.TranslationShown));
-    }
+    internal void SetDebugPanelOpen(bool open) => _modes.SetDebugPanelOpen(open);
 
     internal bool IsOverlayChromeInteraction(object? originalSource, Point windowPoint)
     {
@@ -299,26 +259,26 @@ public sealed class OverlayWindow : Window
         ApplyModeTransition(OverlayInteractionMode.Listening);
     }
 
-    internal void ReportAudio(MusicVisualizationFrame frame) => _music.ReportAudio(frame);
+    internal void ReportAudio(MusicVisualizationFrame frame) => _controllers.Music.ReportAudio(frame);
 
     internal void ShowWidgetResult(VisualSearchPreparationOutcome outcome)
-        => _widget.ShowResult(outcome);
+        => _controllers.Widget.ShowResult(outcome);
 
     internal void ShowMusicResult(MusicRecognitionOutcome outcome)
     {
         if (_interaction.IsFinished || Mode != OverlayInteractionMode.Listening ||
             outcome.Status == MusicRecognitionStatus.Canceled) return;
         ApplyModeTransition(OverlayInteractionMode.MusicResult);
-        _music.ShowResult(outcome);
+        _controllers.Music.ShowResult(outcome);
     }
 
     internal bool IsActionTrayInteraction(object? originalSource, Point windowPoint) =>
         IsOverlayChromeInteraction(originalSource, windowPoint);
 
-    internal void ShowTranslation(ScreenTranslationResult result) => _translation.ShowResult(result);
+    internal void ShowTranslation(ScreenTranslationResult result) => _controllers.Translation.ShowResult(result);
 
     internal void ShowTranslationFailure(Guid requestId, TranslationFailure failure) =>
-        _translation.ShowFailure(requestId, failure);
+        _controllers.Translation.ShowFailure(requestId, failure);
 
     internal void CloseFromSession()
     {
@@ -361,162 +321,42 @@ public sealed class OverlayWindow : Window
     {
         Activate();
         Keyboard.Focus(this);
-        _actionTray.ShowEntrance();
-        _qrCodes.Start();
+        _controllers.ActionTray.ShowEntrance();
+        _controllers.QrCodes.Start();
         QueueEntranceRipple();
-        _inputLanguage.Attach(this, _initialInputLanguage);
+        _controllers.InputLanguage.Attach(this, _initialInputLanguage);
     }
 
-    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down) _focusMovedByKeyboard = true;
-        if (_publishCommand is not null &&
-            e.Key == Key.D &&
-            Keyboard.Modifiers.HasFlag(ModifierKeys.Control) &&
-            Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-        {
-            SetDebugPanelOpen(!_debug.IsOpen);
-            e.Handled = true;
-            return;
-        }
-        if (CanUseShortcuts() && !e.IsRepeat && TryHandleShortcut(e.Key, Keyboard.Modifiers))
-        {
-            e.Handled = true;
-            return;
-        }
-        if (e.Key != Key.Escape) return;
-        if (!TryStepBack()) CancelInternal();
-        e.Handled = true;
-    }
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e) => _input.HandlePreviewKeyDown(e);
 
-    private void OnPreviewTextInput(object sender, TextCompositionEventArgs e)
-    {
-        if (CanUseShortcuts() && (_imageSelection.TryTypeQuestion(e.Text) || TryStartBareQuestion(e.Text)))
-            e.Handled = true;
-    }
+    private void OnPreviewTextInput(object sender, TextCompositionEventArgs e) => _input.HandlePreviewTextInput(e);
 
-    // Typing over the bare screen asks a question of its own; Ctrl+A first asks about the screen. Only a letter
-    // starts it: digits belong to the action tray, even one whose action is hidden and so leaves its key unhandled.
-    private bool TryStartBareQuestion(string text)
-    {
-        if (_imageSelection.Bounds is not null || !_imageSelection.CanAsk || _textSelection.IsActionMenuOpen ||
-            !CanAcceptPointerInput() || text.Length == 0 || !char.IsLetter(text[0])) return false;
-        _provider.SetOpen(false);
-        OnSelectionStarted();
-        if (_imageSelection.TryStartQuestion(text)) return true;
-        RestoreSelectionChrome();
-        return false;
-    }
+    private void OnPreviewMouseDown(object sender, MouseButtonEventArgs e) => _input.OnPreviewMouseDown();
 
-    private void OnPreviewMouseDown(object sender, MouseButtonEventArgs e) => _focusMovedByKeyboard = false;
+    internal bool TryHandleShortcut(Key key, ModifierKeys modifiers) => _input.TryHandleShortcut(key, modifiers);
 
-    // The ask prompt keeps its own editing keys, and a key pressed mid-drag must not act on a half-drawn selection.
-    private bool CanUseShortcuts() =>
-        !_interaction.IsFinished &&
-        Keyboard.FocusedElement is not TextBoxBase &&
-        Mouse.LeftButton != MouseButtonState.Pressed &&
-        Mouse.RightButton != MouseButtonState.Pressed;
-
-    internal bool TryHandleShortcut(Key key, ModifierKeys modifiers)
-    {
-        // A click also focuses its button, so only a button reached with Tab or arrows owns Enter; after a click,
-        // Enter keeps meaning Search. A faded-out tray stays focusable, so its hidden buttons never take Enter.
-        if (key == Key.Enter && _focusMovedByKeyboard &&
-            Keyboard.FocusedElement is ButtonBase { IsHitTestVisible: true }) return false;
-        if (_zoom?.TryHandleShortcut(key, modifiers) == true ||
-            _pen?.TryHandleShortcut(key, modifiers) == true) return true;
-        if (OverlayShortcuts.SelectAll.Matches(key, modifiers)) return TrySelectWholeScreen();
-        if (_textSelection.TryHandleShortcut(key, modifiers)) return true;
-        if (_imageSelection.Bounds is not null || _imageSelection.IsPromptOpen)
-            return _imageSelection.TryHandleShortcut(key, modifiers);
-        if (_music.TryHandleShortcut(key, modifiers) ||
-            _widget.TryHandleShortcut(key, modifiers)) return true;
-        if (!_actionTray.IsShown) return false;
-        if (_provider.IsOpen)
-            return KeyboardShortcut.Digit(key, modifiers) is { } number && _provider.TryChooseFromKeyboard(number);
-        if (OverlayShortcuts.ProviderMenu.Matches(key, modifiers)) return _provider.TryToggleFromKeyboard();
-        if (OverlayShortcuts.ScreenTranslation.Matches(key, modifiers))
-            return KeyboardShortcut.Press(_visual.TranslationAction.Button);
-        return OverlayShortcuts.MusicRecognition.Matches(key, modifiers) && KeyboardShortcut.Press(_visual.Music.Button);
-    }
-
-    // Mouse Back mirrors Escape but never closes the overlay: side buttons are easy to press by accident.
-    // Where Escape would close it from a result card, Back returns to selecting instead.
-    private void OnPreviewMouseUp(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton != MouseButton.XButton1) return;
-        e.Handled = true;
-        if (_interaction.IsFinished ||
-            e.LeftButton == MouseButtonState.Pressed ||
-            e.RightButton == MouseButtonState.Pressed ||
-            TryStepBack()) return;
-        if (!_music.TryCloseResult()) _widget.TryCloseResult();
-    }
-
-    private bool TryStepBack()
-    {
-        if (_debug.IsOpen)
-        {
-            SetDebugPanelOpen(false);
-            return true;
-        }
-        if (_provider.IsOpen)
-        {
-            _provider.SetOpen(false);
-            return true;
-        }
-        // A question typed over the bare screen returns to it, even after the screen was added to the question.
-        if (_imageSelection.IsBareQuestion ? TryDismissImageSelection() : _imageSelection.CloseAskPrompt())
-        {
-            Keyboard.Focus(this);
-            return true;
-        }
-        if (_textSelection.IsActionMenuOpen)
-        {
-            _textSelection.Dismiss();
-            Cursor = Cursors.Cross;
-            return true;
-        }
-        if (_translation.HandleEscape() || _widget.TryGoBack() || TryDismissImageSelection()) return true;
-        // Zoom is undone last, after whatever was opened on the zoomed screen; mid-stroke Escape still cancels.
-        return _pointer.ActiveGesture == ActivePointerGesture.None && !_pointer.IsActionSelection &&
-               _zoom?.TryReset() == true;
-    }
-
-    private bool TrySelectWholeScreen()
-    {
-        // An open question keeps what it asks about: a selection's question already holds its image, and a bare
-        // question adds the screen with its chip, since Ctrl+A in its text field selects the text instead.
-        if (!CanAcceptPointerInput() || _imageSelection.IsPromptOpen) return false;
-        _provider.SetOpen(false);
-        OnSelectionStarted();
-        _imageSelection.SelectWholeScreen();
-        return true;
-    }
+    private void OnPreviewMouseUp(object sender, MouseButtonEventArgs e) => _input.HandlePreviewMouseUp(e);
 
     private bool CanStartSelection(object? originalSource, Point point)
     {
         var actionInteraction = IsOverlayChromeInteraction(originalSource, point);
-        if (_provider.IsOpen && !actionInteraction)
+        if (_controllers?.Provider is { IsOpen: true } provider && !actionInteraction)
         {
-            _provider.SetOpen(false);
+            provider.SetOpen(false);
             return false;
         }
         return CanAcceptPointerInput() && !actionInteraction;
     }
 
-    private bool CanAcceptPointerInput() =>
-        _imageSelection?.IsCompleting != true &&
-        (_interaction.CanAcceptSelectionInput ||
-        (_translation.IsImageShown && Mode == OverlayInteractionMode.TranslationShown));
+    private bool CanAcceptPointerInput() => _modes?.CanAcceptPointerInput() ?? _interaction.CanAcceptSelectionInput;
 
     private void OnSelectionStarted()
     {
-        _imageSelection.Dismiss();
-        _textSelection.Dismiss();
+        _controllers.ImageSelection.Dismiss();
+        _controllers.TextSelection.Dismiss();
         if (Mode == OverlayInteractionMode.TranslationShown)
         {
-            _translation.CommitVisibleImage();
+            _controllers.Translation.CommitVisibleImage();
             ApplyModeTransition(OverlayInteractionMode.Selecting);
         }
         HideSelectionChrome();
@@ -524,20 +364,20 @@ public sealed class OverlayWindow : Window
 
     private void OnSelectionDrawn()
     {
-        if (!_pointer.IsActionSelection)
-            _publishCommand?.Invoke(new VisualSelectionStarted(_provider.SelectedProviderId));
+        if (!_controllers.Pointer.IsActionSelection)
+            _publishCommand?.Invoke(new VisualSelectionStarted(_controllers.Provider.SelectedProviderId));
     }
 
     private void OnSelectionCompleted(GdiRectangle bounds)
     {
         if (_interaction.IsFinished) return;
-        if (_pointer.IsActionSelection && _pointer.ActiveGesture == ActivePointerGesture.Lasso)
+        if (_controllers.Pointer.IsActionSelection && _controllers.Pointer.ActiveGesture == ActivePointerGesture.Lasso)
         {
-            _imageSelection.Select(bounds);
+            _controllers.ImageSelection.Select(bounds);
             return;
         }
-        if (_widget.TryStart(_provider.SelectedProviderId, bounds)) return;
-        var waitForSelectionHold = _pointer.ActiveGesture == ActivePointerGesture.Lasso;
+        if (_controllers.Widget.TryStart(_controllers.Provider.SelectedProviderId, bounds)) return;
+        var waitForSelectionHold = _controllers.Pointer.ActiveGesture == ActivePointerGesture.Lasso;
         var usesCapturedImage = ReferenceEquals(_visual.Selection.Screenshot.Source, _capturedImage);
         var selection = usesCapturedImage ? new SelectionOutcome(bounds, _frame) : CreateSelectionCopy(bounds);
         FrameTransferred = usesCapturedImage;
@@ -545,7 +385,7 @@ public sealed class OverlayWindow : Window
         if (_publishCommand is null) Outcome = OverlayOutcome.VisualSelection(selection);
         else
         {
-            try { _publishCommand(new VisualSelection(selection, _provider.SelectedProviderId)); }
+            try { _publishCommand(new VisualSelection(selection, _controllers.Provider.SelectedProviderId)); }
             catch
             {
                 selection.Dispose();
@@ -558,7 +398,7 @@ public sealed class OverlayWindow : Window
     private static readonly TimeSpan SelectionExitFadeDuration = TimeSpan.FromMilliseconds(240);
     private bool _fadeScreenshotAfterUnzoom;
 
-    private void OnSelectionHoldCompleted()
+    internal void OnSelectionHoldCompleted()
     {
         if (Mode is OverlayInteractionMode.WidgetLoading or OverlayInteractionMode.WidgetResult)
             FadeToDesktop();
@@ -578,8 +418,8 @@ public sealed class OverlayWindow : Window
 
         if (_clickThroughOnCancel) MakeClickThrough();
         IsHitTestVisible = false;
-        _actionTray.BeginExit();
-        _selection.BeginSelectionExitFade(SelectionExitFadeDuration, FinishShutdown);
+        _controllers.ActionTray.BeginExit();
+        _controllers.Selection.BeginSelectionExitFade(SelectionExitFadeDuration, FinishShutdown);
     }
 
     // The screenshot fades out to the live desktop, which is never zoomed, so the dim and its cutout left over it
@@ -587,10 +427,10 @@ public sealed class OverlayWindow : Window
     // desktop does not ghost through the magnified screenshot; fade it once the unzoom aligns with the desktop.
     private void FadeToDesktop()
     {
-        var waitForUnzoom = _zoom is { IsZoomed: true };
-        if (waitForUnzoom) _zoom!.Unzoom();
+        var waitForUnzoom = _controllers.Zoom is { IsZoomed: true };
+        if (waitForUnzoom) _controllers.Zoom!.Unzoom();
         _fadeScreenshotAfterUnzoom = waitForUnzoom;
-        _selection.FadeSelectionVisuals(fadeScreenshot: !waitForUnzoom);
+        _controllers.Selection.FadeSelectionVisuals(fadeScreenshot: !waitForUnzoom);
     }
 
     private void OnZoomedChanged(bool zoomed)
@@ -598,14 +438,15 @@ public sealed class OverlayWindow : Window
         if (zoomed || !_fadeScreenshotAfterUnzoom) return;
         _fadeScreenshotAfterUnzoom = false;
         if (Mode is OverlayInteractionMode.WidgetLoading or OverlayInteractionMode.WidgetResult or OverlayInteractionMode.Listening)
-            _selection.FadeScreenshotToDesktop();
+            _controllers.Selection.FadeScreenshotToDesktop();
     }
 
     private void OnSelectionRejected()
     {
         if (_interaction.IsFinished || Mode != OverlayInteractionMode.Selecting) return;
-        if (_imageSelection.Bounds is null && !_imageSelection.IsBareQuestion) RestoreSelectionChrome();
-        _toast.Show(new ToastNotification(_strings.SelectionTooSmall, ToastTone.Error));
+        if (_controllers.ImageSelection.Bounds is null && !_controllers.ImageSelection.IsBareQuestion)
+            RestoreSelectionChrome();
+        _controllers.Toast.Show(new ToastNotification(_strings.SelectionTooSmall, ToastTone.Error));
     }
 
     private void OnDeactivated(object? sender, EventArgs e)
@@ -701,162 +542,22 @@ public sealed class OverlayWindow : Window
         _publishCommand?.Invoke(command);
     }
 
-    private void ApplyModeTransition(OverlayInteractionMode target)
-    {
-        if (!_interaction.TransitionTo(target)) return;
-        if (target is not OverlayInteractionMode.Selecting and not OverlayInteractionMode.TranslationShown)
-            _imageText.SetAvailable(false);
-        switch (target)
-        {
-            case OverlayInteractionMode.WidgetLoading:
-            case OverlayInteractionMode.WidgetResult:
-                var deferFadeForHold = target == OverlayInteractionMode.WidgetLoading &&
-                                       _pointer.ActiveGesture == ActivePointerGesture.Lasso;
-                _imageSelection.Dismiss();
-                _pointer.Cancel();
-                _textSelection.Dismiss();
-                _provider.SetOpen(false);
-                _debug.SetOpen(false);
-                _visual.Bottom.Root.Visibility = Visibility.Visible;
-                SetConflictingControlsEnabled(target == OverlayInteractionMode.WidgetResult);
-                _translation.SetActionEnabled(false);
-                if (target == OverlayInteractionMode.WidgetLoading)
-                    RestoreSelectionChrome();
-                if (!deferFadeForHold) FadeToDesktop();
-                Cursor = Cursors.Arrow;
-                break;
-            case OverlayInteractionMode.Listening:
-                _imageSelection.Dismiss();
-                _pointer.Cancel();
-                _textSelection.Dismiss();
-                _translation.SetActionEnabled(false);
-                _music.ShowListening();
-                Cursor = Cursors.Arrow;
-                FadeToDesktop();
-                break;
-            case OverlayInteractionMode.MusicResult:
-                _pointer.Cancel();
-                _translation.SetActionEnabled(false);
-                Cursor = Cursors.Arrow;
-                break;
-            case OverlayInteractionMode.Selecting:
-                _fadeScreenshotAfterUnzoom = false;
-                _widget.DismissResult();
-                _music.DismissResult();
-                _translation.DismissStateCard();
-                _selection.RestoreSelectionVisuals();
-                SetConflictingControlsEnabled(true);
-                Cursor = Cursors.Cross;
-                break;
-            case OverlayInteractionMode.TranslationConsent:
-            case OverlayInteractionMode.TranslationResult:
-            case OverlayInteractionMode.Translating:
-            case OverlayInteractionMode.TranslationShown:
-                _pointer.Cancel();
-                _textSelection.Dismiss();
-                _provider.SetOpen(false);
-                _debug.SetOpen(false);
-                SetConflictingControlsEnabled(false);
-                _translation.SetActionEnabled(target is OverlayInteractionMode.Translating or OverlayInteractionMode.TranslationShown);
-                Cursor = Cursors.Arrow;
-                break;
-            case OverlayInteractionMode.Closing:
-                _imageSelection.Dismiss();
-                _pointer.Cancel();
-                _textSelection.Dismiss();
-                _translation.CancelForClosing();
-                _provider.SetOpen(false);
-                _debug.SetOpen(false);
-                _toast.SettleForClosing();
-                _selectionHint.SettleForClosing();
-                _visual.Bottom.LayoutTransitions.Settle();
-                _visual.Bottom.TrayTransitions.Settle();
-                _translation.SetActionEnabled(false);
-                break;
-        }
-        if (target is OverlayInteractionMode.Selecting or OverlayInteractionMode.TranslationShown)
-            _imageText.SetAvailable(!_debug.IsOpen);
-        if (target == OverlayInteractionMode.Closing) _inputLanguage.Dispose();
-        _qrCodes.SetAvailable(target == OverlayInteractionMode.Selecting);
-        _imageSelection.Refresh(target);
-    }
+    private void ApplyModeTransition(OverlayInteractionMode target) => _modes?.TransitionTo(target);
 
     private void HideSelectionChrome()
     {
-        _actionTray.HideForSelection();
-        _qrCodes.SetSuppressed(true);
+        _controllers.ActionTray.HideForSelection();
+        _controllers.QrCodes.SetSuppressed(true);
     }
 
     private void RestoreSelectionChrome()
     {
-        _actionTray.Restore();
-        _qrCodes.SetSuppressed(false);
+        _controllers.ActionTray.Restore();
+        _controllers.QrCodes.SetSuppressed(false);
     }
 
-    private void OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        var isChrome = IsOverlayChromeInteraction(e.OriginalSource, e.GetPosition(this));
-        // Drawing and text selection inside an open RMB selection keep that frame alive instead of dismissing it.
-        // While a question is open its image is already taken, so a Ctrl press then neither draws nor dismisses.
-        if ((_imageSelection.Bounds is not null || _imageSelection.IsBareQuestion) && !isChrome)
-        {
-            if (_pointer.PenHeld)
-            {
-                if (_pen?.CanDraw != true)
-                {
-                    e.Handled = true;
-                    return;
-                }
-            }
-            else if (!CanAcceptPointerInput())
-            {
-                e.Handled = true;
-                return;
-            }
-            else if (_imageSelection.Bounds is not null && !_imageSelection.IsPromptOpen && _pointer.CanStartText(e))
-            {
-                return;
-            }
-            else if (_imageSelection.Bounds is not null && !_imageSelection.IsPromptOpen &&
-                     _textSelection.HasSelection && !_pointer.AltHeld && _pointer.IsInsideTextScope(e))
-            {
-                _textSelection.Dismiss();
-                Cursor = Cursors.Cross;
-                e.Handled = true;
-                return;
-            }
-            else if (!TryDismissImageSelection())
-            {
-                e.Handled = true;
-                return;
-            }
-        }
-        if (!_textSelection.HasSelection) return;
-        if (OverlayVisualResources.IsWithin(e.OriginalSource as DependencyObject, _visual.TextSelection.Toolbar.Surface)) return;
-        if (!isChrome && _pointer.CanStartText(e)) return;
-        _textSelection.Dismiss();
-    }
-
-    private bool TryDismissImageSelection()
-    {
-        if ((_imageSelection.Bounds is null && !_imageSelection.IsBareQuestion) || !CanAcceptPointerInput())
-            return false;
-        _imageSelection.Dismiss();
-        // Esc can arrive while a right press is still pending; the router must drop it along with the capture.
-        _pointer.Cancel();
-        _selection.Cancel();
-        if (Mode == OverlayInteractionMode.TranslationShown)
-            ApplyModeTransition(OverlayInteractionMode.Selecting);
-        RestoreSelectionChrome();
-        return true;
-    }
-
-    private void SetConflictingControlsEnabled(bool enabled)
-    {
-        _provider.SetEnabled(enabled);
-        _music.SetEnabled(enabled);
-        _translation.SetActionEnabled(true);
-    }
+    private void OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) =>
+        _input.HandlePreviewMouseLeftButtonDown(e, IsOverlayChromeInteraction(e.OriginalSource, e.GetPosition(this)));
 
     private void CancelInternal(bool publish = true)
     {
@@ -884,7 +585,7 @@ public sealed class OverlayWindow : Window
                 _visual.Selection.Sheen.BeginAnimation(OpacityProperty, Fade(1, 0));
                 _visual.Selection.Halo.BeginAnimation(OpacityProperty, Fade(1, 0));
                 _visual.Selection.Accent.BeginAnimation(OpacityProperty, Fade(1, 0));
-                _actionTray.BeginExit();
+                _controllers.ActionTray.BeginExit();
                 break;
             default:
                 fade.Completed += (_, _) => FinishShutdown();
@@ -983,7 +684,7 @@ public sealed class OverlayWindow : Window
         StopInputSwitcherCheck();
         Closed -= OnClosed;
         Dispatcher.ShutdownStarted -= OnDispatcherShutdownStarted;
-        if (_zoom is not null) _zoom.ZoomedChanged -= OnZoomedChanged;
+        if (_controllers.Zoom is { } zoom) zoom.ZoomedChanged -= OnZoomedChanged;
         UnqueueEntranceRipple();
         _controllers.Dispose();
         _visual.Bottom.LayoutTransitions.Dispose();

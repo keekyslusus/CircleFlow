@@ -591,13 +591,14 @@ public static class CompositionRoot
                 toast.Show,
                 context.Strings,
                 dependencies.SetImageClipboard);
+            var session = context.Session;
             var publishCommand = context.PublishCommand ?? (_ => { });
             void UpdateSearchIcons(string providerId)
             {
                 var visual = context.Visual;
                 visual.TextSelection.Toolbar.SetActionContent(
                     visual.TextSelection.SearchButton, context.Strings.TextSearch,
-                    ProviderVisualCatalog.CreateTextSearchMark(providerId, context.TextSearchEngineId, visual.LightTheme));
+                    ProviderVisualCatalog.CreateTextSearchMark(providerId, session.TextSearchEngineId, visual.LightTheme));
                 visual.ImageSelection.Toolbar.SetActionContent(
                     visual.ImageSelection.SearchButton, context.Strings.TextSearch,
                     ProviderVisualCatalog.CreateSearchMark(providerId, visual.LightTheme));
@@ -631,7 +632,7 @@ public static class CompositionRoot
                 context.Scale,
                 context.Overscan,
                 context.Monitor.Size);
-            var zoom = context.Zoom
+            var zoom = session.Zoom
                 ? Track(new OverlayZoomController(
                     context.CoordinateRoot,
                     context.Visual.Selection,
@@ -652,8 +653,8 @@ public static class CompositionRoot
                 context.CoordinateRoot,
                 context.Monitor,
                 context.Scale,
-                context.Options.PaddingPx,
-                context.Options.MinDiagonalPx,
+                session.PaddingPx,
+                session.LassoMinDiagonalPx,
                 context.Overscan,
                 context.CanAcceptPointerInput,
                 canStartSelection,
@@ -688,18 +689,18 @@ public static class CompositionRoot
             var frameSource = context.Visual.Selection.Screenshot.Source as BitmapSource
                 ?? throw new InvalidOperationException("The overlay frame source is missing.");
             OverlayImageTextCoordinator? imageText = null;
-            var cloudOcrEnabled = context.CloudTextRecognition && dependencies.CloudOcrRecognizer is not null;
+            var cloudOcrEnabled = session.CloudTextRecognition && dependencies.CloudOcrRecognizer is not null;
             var ocr = Track(new OcrOverlayController(
                 frameSource,
                 context.CoordinateRoot.Dispatcher,
                 cloudOcrEnabled ? dependencies.CloudOcrRecognizer! : dependencies.OcrRecognizer,
-                context.OcrLanguageTag,
+                session.OcrLanguageTag,
                 outcome => imageText?.OnCompleted(outcome),
                 dependencies.Log,
                 dependencies.MemoryProfiler,
                 languageIndependent: cloudOcrEnabled));
             Func<BitmapSource> visibleImage = () => (BitmapSource)context.Visual.Selection.Screenshot.Source;
-            var pen = context.Pen
+            var pen = session.Pen
                 ? Track(new OverlayPenController(
                     context.Visual.Selection,
                     context.CoordinateRoot,
@@ -731,7 +732,7 @@ public static class CompositionRoot
                 frameSource,
                 context.CoordinateRoot,
                 mapper,
-                context.ScanQrCodes ? dependencies.ScanQrCodes : null,
+                session.ScanQrCodes ? dependencies.ScanQrCodes : null,
                 clipboardCopy,
                 publishCommand,
                 context.Strings,
@@ -744,7 +745,7 @@ public static class CompositionRoot
                 ocr,
                 context.Visual.Actions.Prompt,
                 context.Strings,
-                context.OcrLanguageTag ?? context.InputLanguage.Tag,
+                session.OcrLanguageTag ?? session.InputLanguage.Tag,
                 frameSource,
                 dependencies.OcrLanguages,
                 toast,
@@ -769,7 +770,7 @@ public static class CompositionRoot
                 context.Strings,
                 dependencies.TranslationConsentAccepted,
                 dependencies.AcceptTranslationConsent,
-                () => context.TranslationTargetLanguageTag,
+                () => session.TranslationTargetLanguageTag,
                 publishCommand,
                 context.TransitionMode,
                 toast.Show,
@@ -796,7 +797,8 @@ public static class CompositionRoot
                 context.CoordinateRoot,
                 mapper,
                 selection,
-                translation,
+                translation.Toggle,
+                () => translation.IsTranslationShown,
                 clipboardCopy,
                 pen is null ? bounds => VisibleImage.Crop(visibleImage(), bounds) : pen.Crop,
                 bounds => pen?.HasInk == true
@@ -806,7 +808,7 @@ public static class CompositionRoot
                 publishCommand,
                 context.CloseRequested ?? (() => publishCommand(new CancelSession())),
                 context.Strings,
-                context.HiddenToolbarActions,
+                session.HiddenToolbarActions,
                 () =>
                 {
                     imageText.DeferInputLanguageChanges();
@@ -816,7 +818,12 @@ public static class CompositionRoot
                 zoom is null ? null : zoom.ToViewport,
                 () => playSound(UiSound.SelectionDone),
                 context.GetMode,
-                textSelection.SetScope));
+                bounds =>
+                {
+                    if (bounds is { } region) translation.SetRegion(region);
+                    else translation.CommitVisibleImage();
+                    textSelection.SetScope(bounds);
+                }));
             if (zoom is not null)
             {
                 zoom.ViewChanged += () =>

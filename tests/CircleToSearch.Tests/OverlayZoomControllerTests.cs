@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -288,8 +287,7 @@ public sealed class OverlayZoomControllerTests
                 }
                 else
                 {
-                    var lasso = (SelectionOverlayController)typeof(OverlayWindow)
-                        .GetField("_selection", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+                    var lasso = window.Controllers.Selection;
                     Assert.True(lasso.Begin(new Point(100, 100)));
                     lasso.Update(new Point(300, 300));
                     lasso.Complete(new Point(300, 300));

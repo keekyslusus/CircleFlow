@@ -362,8 +362,7 @@ public sealed class TraceOverlayTests
                 commands.Add, TestOverlayControllers.CreateFactory(), overscan: false);
             overlay.Show();
             overlay.UpdateLayout();
-            var lasso = (SelectionOverlayController)typeof(OverlayWindow)
-                .GetField("_selection", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(overlay)!;
+            var lasso = overlay.Controllers.Selection;
             Assert.True(lasso.Begin(new Point(10, 10)));
             lasso.Update(new Point(110, 110));
             lasso.Complete(new Point(110, 110));
@@ -373,7 +372,7 @@ public sealed class TraceOverlayTests
             var selection = Assert.IsType<VisualSelection>(commands[1]);
             Assert.NotSame(frame, selection.Selection.FrozenFrame);
             selection.Selection.Dispose();
-            typeof(OverlayWindow).GetMethod("OnSelectionHoldCompleted", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(overlay, null);
+            overlay.OnSelectionHoldCompleted();
             time.Advance(520);
             Assert.False(overlay.Dispatcher.HasShutdownStarted);
             Assert.Equal(OverlayInteractionMode.WidgetLoading, overlay.Mode);
@@ -416,8 +415,7 @@ public sealed class TraceOverlayTests
                 close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(OverlayInteractionMode.Selecting, overlay.Mode);
                 Assert.True(overlay.VisualState.TranslationAction.Button.IsEnabled);
-                typeof(OverlayWindow).GetMethod("OnSelectionHoldCompleted", BindingFlags.NonPublic | BindingFlags.Instance)!
-                    .Invoke(overlay, null);
+                overlay.OnSelectionHoldCompleted();
             }
             time.Advance(300);
             Assert.False(overlay.Dispatcher.HasShutdownStarted);
