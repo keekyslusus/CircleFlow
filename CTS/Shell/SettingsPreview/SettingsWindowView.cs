@@ -466,8 +466,9 @@ internal sealed class SettingsWindowView
         Window.Title = _strings.SettingsWindowTitle;
         Window.DataContext = new PreviewText(_strings);
         foreach (var item in Items("TextSearch"))
-            item.Content = _strings.SettingsPreviewText(Equals(item.Tag, TextSearchEngines.MatchImageSearch)
-                ? "match_image_search" : "engine_" + item.Tag);
+            item.Content = Equals(item.Tag, TextSearchEngines.MatchImageSearch)
+                ? _strings.SettingsPreviewText("match_image_search")
+                : _strings.TextSearchEngineName((string)item.Tag);
         foreach (var item in Items("Cleanup"))
             item.Content = _strings.SettingsPreviewText(Equals(item.Tag, BrowserDataCleanup.Never) ? "never" : "every_" + item.Tag);
         Items("AppLanguage")[0].Content = _strings.SettingsPreviewText("match_system");

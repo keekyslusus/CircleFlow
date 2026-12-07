@@ -24,6 +24,7 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
     private readonly TimeSpan _shutdownTimeout;
     private readonly UiStrings? _strings;
     private readonly ClipboardCopyService? _clipboardCopy;
+    private readonly Func<string?, BrowserSelectionSearch?>? _createSelectionSearch;
     private readonly SemaphoreSlim _showGate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private readonly object _lifecycleGate = new();
@@ -48,7 +49,8 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
         Func<FrameworkElement, POINT, bool, SearchBrowserWindowView> createWindowView,
         TimeSpan? shutdownTimeout = null,
         UiStrings? strings = null,
-        ClipboardCopyService? clipboardCopy = null)
+        ClipboardCopyService? clipboardCopy = null,
+        Func<string?, BrowserSelectionSearch?>? createSelectionSearch = null)
     {
         _extensionArchivePath = extensionArchivePath;
         _filtersPath = filtersPath;
@@ -60,6 +62,7 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
         _shutdownTimeout = shutdownTimeout ?? ShutdownTimeout;
         _strings = strings;
         _clipboardCopy = clipboardCopy;
+        _createSelectionSearch = createSelectionSearch;
         if (_shutdownTimeout < TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(shutdownTimeout));
     }
@@ -460,6 +463,75 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
         }
     }
 
+    internal readonly record struct BrowserSelectionSearch(string Label, Uri Url);
+
+    internal static BrowserSelectionSearch? TryCreateSelectionSearch(
+        string? selectionText,
+        string providerId,
+        string engineId,
+        TextSearchUrlBuilder urlBuilder,
+        UiStrings strings)
+    {
+        var query = selectionText?.Trim();
+        if (string.IsNullOrEmpty(query)) return null;
+        try
+        {
+            var url = new Uri(urlBuilder.Build(query, providerId, engineId));
+            var engineName = strings.TextSearchEngineName(urlBuilder.EffectiveEngineId(providerId, engineId));
+            return new BrowserSelectionSearch(strings.BrowserSearchWith(engineName), url);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    internal static IReadOnlyList<int> FindContextMenuIndicesToRemove(
+        IReadOnlyList<(string Name, bool IsSeparator)> items)
+    {
+        var kept = new List<(int Index, bool IsSeparator)>(items.Count);
+        for (var index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            if (!item.IsSeparator && (item.Name == "openLinkInNewWindow" || item.Name == "moreTools"))
+                continue;
+            if (item.IsSeparator && (kept.Count == 0 || kept[^1].IsSeparator))
+                continue;
+            kept.Add((index, item.IsSeparator));
+        }
+        while (kept.Count > 0 && kept[^1].IsSeparator)
+            kept.RemoveAt(kept.Count - 1);
+
+        var keptIndices = new HashSet<int>(kept.Select(item => item.Index));
+        var toRemove = new List<int>();
+        for (var index = items.Count - 1; index >= 0; index--)
+        {
+            if (!keptIndices.Contains(index)) toRemove.Add(index);
+        }
+        return toRemove;
+    }
+
+    internal static int FindSearchSelectionInsertIndex(
+        IReadOnlyList<(string Name, bool IsSeparator)> items)
+    {
+        var copyIndex = -1;
+        var printIndex = -1;
+        for (var index = 0; index < items.Count; index++)
+        {
+            if (copyIndex < 0 && items[index].Name == "copy") copyIndex = index;
+            if (printIndex < 0 && items[index].Name == "print") printIndex = index;
+        }
+        if (copyIndex >= 0)
+        {
+            for (var index = copyIndex + 1; index < items.Count; index++)
+            {
+                if (items[index].Name == "print" || items[index].IsSeparator) return index;
+            }
+            return items.Count;
+        }
+        return printIndex >= 0 ? printIndex : 0;
+    }
+
     internal static string? TryGetCopyablePageUrl(string? uri) =>
         Uri.TryCreate(uri, UriKind.Absolute, out var parsed) &&
         (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps)
@@ -498,19 +570,25 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
 
     private void OnContextMenuRequested(object? sender, CoreWebView2ContextMenuRequestedEventArgs args)
     {
-        for (var index = args.MenuItems.Count - 1; index >= 0; index--)
+        foreach (var index in FindContextMenuIndicesToRemove(SnapshotMenuItems(args.MenuItems)))
+            args.MenuItems.RemoveAt(index);
+        if (_environment is null) return;
+        var browserCore = sender as CoreWebView2;
+        if (browserCore is not null &&
+            args.ContextMenuTarget.HasSelection &&
+            _createSelectionSearch?.Invoke(args.ContextMenuTarget.SelectionText) is { } selectionSearch)
         {
-            if (args.MenuItems[index].Name == "openLinkInNewWindow")
-                args.MenuItems.RemoveAt(index);
+            var searchInsertIndex = FindSearchSelectionInsertIndex(SnapshotMenuItems(args.MenuItems));
+            var searchItem = _environment.CreateContextMenuItem(
+                selectionSearch.Label, null, CoreWebView2ContextMenuItemKind.Command);
+            searchItem.CustomItemSelected += (_, _) => NavigateSelectionSearch(browserCore, selectionSearch.Url);
+            args.MenuItems.Insert(searchInsertIndex, searchItem);
         }
-        if (_environment is null || _strings is null || _clipboardCopy is null) return;
+        if (_strings is null || _clipboardCopy is null) return;
         var pageUrl = TryGetCopyablePageUrl(args.ContextMenuTarget.PageUri)
-            ?? TryGetCopyablePageUrl((sender as CoreWebView2)?.Source);
+            ?? TryGetCopyablePageUrl(browserCore?.Source);
         if (pageUrl is null) return;
-        var snapshot = args.MenuItems
-            .Select(item => (item.Name, item.Kind == CoreWebView2ContextMenuItemKind.Separator))
-            .ToArray();
-        var insertIndex = FindCopyPageUrlInsertIndex(snapshot, out var insertLeadingSeparator);
+        var insertIndex = FindCopyPageUrlInsertIndex(SnapshotMenuItems(args.MenuItems), out var insertLeadingSeparator);
         var copyItem = _environment.CreateContextMenuItem(
             _strings.BrowserCopyPageUrl, null, CoreWebView2ContextMenuItemKind.Command);
         copyItem.CustomItemSelected += (_, _) => _clipboardCopy.TryCopy(pageUrl);
@@ -521,6 +599,19 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
             args.MenuItems.Insert(insertIndex++, separator);
         }
         args.MenuItems.Insert(insertIndex, copyItem);
+    }
+
+    private static (string Name, bool IsSeparator)[] SnapshotMenuItems(IList<CoreWebView2ContextMenuItem> items) =>
+        items.Select(item => (item.Name, item.Kind == CoreWebView2ContextMenuItemKind.Separator)).ToArray();
+
+    private void NavigateSelectionSearch(CoreWebView2 browserCore, Uri target)
+    {
+        if (!ReferenceEquals(_webView?.CoreWebView2, browserCore)) return;
+        try { browserCore.Navigate(target.AbsoluteUri); }
+        catch (Exception exception)
+        {
+            _log.SafeError(nameof(SearchBrowserHost), "navigate-selection-search", exception);
+        }
     }
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs args)

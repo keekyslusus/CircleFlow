@@ -53,6 +53,7 @@
     <system:String x:Key="plugin_circletosearch_music_cancel_action">Cancel music recognition</system:String>
     <system:String x:Key="plugin_circletosearch_google_provider_short_label">Google</system:String>
     <system:String x:Key="plugin_circletosearch_yandex_provider_short_label">Yandex</system:String>
+    <system:String x:Key="plugin_circletosearch_anilist_provider_short_label">AniList</system:String>
     <system:String x:Key="plugin_circletosearch_select_search_provider">Search with {0}, choose provider</system:String>
     <system:String x:Key="plugin_circletosearch_music_listening">Listening…</system:String>
     <system:String x:Key="plugin_circletosearch_music_try_again">Try again</system:String>
@@ -115,6 +116,7 @@
     <system:String x:Key="plugin_circletosearch_search_browser_window_title">CircleFlow: {0}</system:String>
     <system:String x:Key="plugin_circletosearch_search_browser_show_failed">{0} results could not be shown in the embedded browser.</system:String>
     <system:String x:Key="plugin_circletosearch_browser_copy_page_url">Copy page link</system:String>
+    <system:String x:Key="plugin_circletosearch_browser_search_with">Search with {0}</system:String>
     <system:String x:Key="plugin_circletosearch_text_copy">Copy</system:String>
     <system:String x:Key="plugin_circletosearch_shortcut_hint">{0} ({1})</system:String>
     <system:String x:Key="plugin_circletosearch_text_search">Search</system:String>

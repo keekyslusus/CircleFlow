@@ -96,6 +96,7 @@ public sealed class UiStrings
     public string CancelMusicRecognition => Get("plugin_circletosearch_music_cancel_action");
     public string GoogleProviderShortLabel => Get("plugin_circletosearch_google_provider_short_label");
     public string YandexProviderShortLabel => Get("plugin_circletosearch_yandex_provider_short_label");
+    public string AniListProviderShortLabel => Get("plugin_circletosearch_anilist_provider_short_label");
     public string Listening => Get("plugin_circletosearch_music_listening");
     public string TryAgain => Get("plugin_circletosearch_music_try_again");
     public string Retry => Get("plugin_circletosearch_music_retry");
@@ -163,6 +164,15 @@ public sealed class UiStrings
     public string SearchBrowserShowFailed(string providerName) =>
         Get("plugin_circletosearch_search_browser_show_failed", providerName);
     public string BrowserCopyPageUrl => Get("plugin_circletosearch_browser_copy_page_url");
+    public string BrowserSearchWith(string providerName) =>
+        Get("plugin_circletosearch_browser_search_with", providerName);
+
+    public string TextSearchEngineName(string engineId) => engineId switch
+    {
+        "yandex" => YandexProviderShortLabel,
+        "anilist" => AniListProviderShortLabel,
+        _ => Get("app_settings_engine_" + engineId),
+    };
     public string TextCopy => Get("plugin_circletosearch_text_copy");
     public string ShortcutHint(string action, string keys) => Get("plugin_circletosearch_shortcut_hint", action, keys);
     public string TextSearch => Get("plugin_circletosearch_text_search");

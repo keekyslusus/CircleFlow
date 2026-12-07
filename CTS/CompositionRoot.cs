@@ -286,6 +286,7 @@ public static class CompositionRoot
                 else notifier.ShowMessage(strings.PluginTitle, toast.Message);
             },
             strings);
+        var textSearchUrlBuilder = new TextSearchUrlBuilder();
         var searchBrowserHost = rollback.Replace(searchBrowserDispatcher, new SearchBrowserHost(
             paths.ExtensionArchivePath,
             paths.CosmeticFiltersPath,
@@ -296,7 +297,13 @@ public static class CompositionRoot
             (content, anchor, lightTheme) => CreateSearchBrowserWindowView(
                 strings, content, anchor, lightTheme),
             strings: strings,
-            clipboardCopy: browserClipboardCopy));
+            clipboardCopy: browserClipboardCopy,
+            createSelectionSearch: selection => SearchBrowserHost.TryCreateSelectionSearch(
+                selection,
+                settings.Snapshot.SearchProviderId,
+                settings.Snapshot.TextSearchEngineId,
+                textSearchUrlBuilder,
+                strings)));
         var visualSearchRollback = rollback.Own(new ResourceRollbackScope(log));
         var pinterestSimulation = new PinterestSimulation(strings);
         var providerHttpClient = visualSearchRollback.Own(
@@ -414,7 +421,7 @@ public static class CompositionRoot
             new GoogleImageTranslationProvider(translationHttpClient, imageTranslationSigner, translationMemory),
             log);
         var textSearch = new TextSearchWorkflow(
-            new TextSearchUrlBuilder(),
+            textSearchUrlBuilder,
             () => settings.Snapshot.TextSearchEngineId,
             () => settings.Snapshot.TextSearchInBuiltInBrowser,
             searchBrowserHost,

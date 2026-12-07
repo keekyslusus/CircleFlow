@@ -76,6 +76,11 @@ public sealed class UiStringsTests
         Assert.NotEmpty(strings.BrowserImageAttachmentFailed("provider"));
         Assert.NotEmpty(strings.SearchBrowserWindowTitle("provider"));
         Assert.NotEmpty(strings.SearchBrowserShowFailed("provider"));
+        Assert.Equal("Search with Google", strings.BrowserSearchWith("Google"));
+        Assert.All(CircleToSearch.Search.TextSearchEngines.All, engine =>
+            Assert.NotEmpty(strings.TextSearchEngineName(engine.Id)));
+        Assert.Equal("Yandex", strings.TextSearchEngineName("yandex"));
+        Assert.Equal("AniList", strings.TextSearchEngineName("anilist"));
         Assert.NotEmpty(strings.StartingSelectionFailed("detail"));
         Assert.NotEmpty(strings.SearchFailed("detail"));
         Assert.NotEmpty(strings.CopiedText("preview"));

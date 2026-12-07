@@ -58,6 +58,20 @@ public sealed class TextSearchUrlBuilderTests
         Assert.Throws<ArgumentException>(() => builder.Origin("unknown"));
     }
 
+    [Theory]
+    [InlineData(SearchProviderIds.GoogleLens, "", TextSearchEngines.Google)]
+    [InlineData(SearchProviderIds.YandexImages, "", "yandex")]
+    [InlineData(SearchProviderIds.TraceMoe, "", "anilist")]
+    [InlineData(SearchProviderIds.Pinterest, "", TextSearchEngines.Google)]
+    [InlineData(SearchProviderIds.YandexImages, TextSearchEngines.DuckDuckGo, TextSearchEngines.DuckDuckGo)]
+    public void Effective_engine_id_matches_resolved_search_target(string provider, string engine, string expected)
+    {
+        var builder = new TextSearchUrlBuilder();
+
+        Assert.Equal(expected, builder.EffectiveEngineId(provider, engine));
+        Assert.Throws<ArgumentException>(() => builder.EffectiveEngineId("unknown"));
+    }
+
     [Fact]
     public void Rejects_query_over_scalar_limit_without_splitting_surrogates()
     {

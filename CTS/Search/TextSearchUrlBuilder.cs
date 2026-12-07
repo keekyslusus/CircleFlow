@@ -32,20 +32,30 @@ public sealed class TextSearchUrlBuilder(int maximumScalarValues = 2000)
         return host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? host[4..] : host;
     }
 
-    private static string Template(string providerId, string engineId)
+    public string EffectiveEngineId(string providerId, string engineId = TextSearchEngines.MatchImageSearch)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        return Resolve(providerId, engineId).EngineId;
+    }
+
+    private static string Template(string providerId, string engineId) =>
+        Resolve(providerId, engineId).UrlTemplate;
+
+    private static (string EngineId, string UrlTemplate) Resolve(string providerId, string engineId)
     {
         if (engineId != TextSearchEngines.MatchImageSearch)
         {
-            return (TextSearchEngines.Find(engineId)
-                ?? throw new ArgumentException("Unsupported search engine.", nameof(engineId))).UrlTemplate;
+            var engine = TextSearchEngines.Find(engineId)
+                ?? throw new ArgumentException("Unsupported search engine.", nameof(engineId));
+            return (engine.Id, engine.UrlTemplate);
         }
         return providerId.ToLowerInvariant() switch
         {
-            SearchProviderIds.TraceMoe => "https://anilist.co/search/anime?search=%s",
-            SearchProviderIds.GoogleLens => "https://www.google.com/search?q=%s",
-            SearchProviderIds.YandexImages => "https://yandex.com/search/?text=%s",
+            SearchProviderIds.TraceMoe => ("anilist", "https://anilist.co/search/anime?search=%s"),
+            SearchProviderIds.GoogleLens => (TextSearchEngines.Google, "https://www.google.com/search?q=%s"),
+            SearchProviderIds.YandexImages => ("yandex", "https://yandex.com/search/?text=%s"),
             // Pinterest search sits behind a login wall, and the built-in browser is never signed in.
-            SearchProviderIds.Pinterest => "https://www.google.com/search?q=%s",
+            SearchProviderIds.Pinterest => (TextSearchEngines.Google, "https://www.google.com/search?q=%s"),
             _ => throw new ArgumentException("Unsupported search provider.", nameof(providerId)),
         };
     }

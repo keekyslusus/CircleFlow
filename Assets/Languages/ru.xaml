@@ -29,6 +29,7 @@
     <system:String x:Key="app_settings_overlay_pen_sub">Пометки попадают в Ask, копирование и сохранение, но не в поиск</system:String>
     <system:String x:Key="plugin_circletosearch_link_open">Открыть {0}</system:String>
     <system:String x:Key="plugin_circletosearch_browser_copy_page_url">Копировать ссылку страницы</system:String>
+    <system:String x:Key="plugin_circletosearch_browser_search_with">Искать в {0}</system:String>
     <system:String x:Key="plugin_circletosearch_qr_copy_text">Копировать текст</system:String>
     <system:String x:Key="plugin_circletosearch_qr_copy_password">Копировать пароль</system:String>
     <system:String x:Key="plugin_circletosearch_qr_wifi_network">Сеть Wi-Fi {0}</system:String>

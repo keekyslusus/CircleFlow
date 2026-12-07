@@ -1,3 +1,4 @@
+using CircleToSearch.Capture;
 using CircleToSearch.Interop;
 using CircleToSearch.Search;
 using CircleToSearch.Search.Browser;
@@ -93,6 +94,116 @@ public sealed class SearchBrowserHostLifecycleLiveTests
                 catch (Exception exception) { completion.SetException(exception); }
             }));
             await completion.Task.WaitAsync(TimeSpan.FromSeconds(45));
+        }
+    }
+
+    [SkippableFact]
+    [Trait("Category", "Live")]
+    public async Task Context_menu_hides_more_tools_and_shows_selection_search()
+    {
+        TestSwitches.Require("CTS_WEBVIEW2_LIVE");
+        var directory = Path.Combine(TestOutputPaths.TempDirectory,
+            "CircleFlow.ContextMenu", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(Path.Combine(directory, "index.html"),
+            "<!doctype html><body style='margin:0;padding:24px'><p id='t' style='font-size:24px'>Hello CircleFlow</p></body>");
+        var copiedUrl = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var clipboard = new ClipboardCopyService(text => copiedUrl.TrySetResult(text), _ => { }, TestUiStrings.English);
+        var urlBuilder = new TextSearchUrlBuilder();
+        var (host, dispatcher, views) = CreateHost(
+            clipboardCopy: clipboard,
+            createSelectionSearch: selection => SearchBrowserHost.TryCreateSelectionSearch(
+                selection, SearchProviderIds.GoogleLens, TextSearchEngines.MatchImageSearch, urlBuilder, TestUiStrings.English));
+        await using (host)
+        {
+            Assert.Equal(SearchBrowserShowStatus.Shown, (await host.ShowAsync(Descriptor(),
+                PreparedVisualSearch.ForBrowserOperation(new ImmediateOperation(), null),
+                CancellationToken.None)).Status);
+            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Assert.True(dispatcher.TryPost(async () =>
+            {
+                try
+                {
+                    var view = Assert.Single(views);
+                    var grid = Assert.IsType<System.Windows.Controls.Grid>(view.Window.Content);
+                    var core = grid.Children.OfType<WebView2>().Single().CoreWebView2;
+                    core.SetVirtualHostNameToFolderMapping("menu.test", directory,
+                        CoreWebView2HostResourceAccessKind.DenyCors);
+                    var navDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    void OnNavCompleted(object? s, CoreWebView2NavigationCompletedEventArgs e) =>
+                        navDone.TrySetResult(e.IsSuccess);
+                    core.NavigationCompleted += OnNavCompleted;
+                    try
+                    {
+                        core.Navigate("https://menu.test/index.html");
+                        Assert.True(await navDone.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+                    }
+                    finally { core.NavigationCompleted -= OnNavCompleted; }
+
+                    async Task<(string Name, CoreWebView2ContextMenuItemKind Kind, string Label)[]> CaptureMenuAsync(
+                        int x, int y, string? selectLabel = null)
+                    {
+                        var seen = new TaskCompletionSource<(string, CoreWebView2ContextMenuItemKind, string)[]>(
+                            TaskCreationOptions.RunContinuationsAsynchronously);
+                        void OnMenu(object? s, CoreWebView2ContextMenuRequestedEventArgs args)
+                        {
+                            var snapshot = args.MenuItems
+                                .Select(item => (item.Name, item.Kind, item.Label))
+                                .ToArray();
+                            if (selectLabel is not null)
+                            {
+                                var target = args.MenuItems.FirstOrDefault(item => item.Label == selectLabel);
+                                if (target is not null) args.SelectedCommandId = target.CommandId;
+                            }
+                            args.Handled = true;
+                            seen.TrySetResult(snapshot);
+                        }
+                        core.ContextMenuRequested += OnMenu;
+                        try
+                        {
+                            await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+                                $"{{\"type\":\"mousePressed\",\"x\":{x},\"y\":{y},\"button\":\"right\",\"clickCount\":1}}");
+                            await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+                                $"{{\"type\":\"mouseReleased\",\"x\":{x},\"y\":{y},\"button\":\"right\",\"clickCount\":1}}");
+                            return await seen.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                        }
+                        finally { core.ContextMenuRequested -= OnMenu; }
+                    }
+
+                    var pageItems = await CaptureMenuAsync(10, 10, TestUiStrings.English.BrowserCopyPageUrl);
+                    Assert.DoesNotContain(pageItems, item => item.Name == "moreTools");
+                    Assert.NotEqual(CoreWebView2ContextMenuItemKind.Separator, pageItems[^1].Kind);
+                    Assert.Contains(pageItems, item => item.Label == TestUiStrings.English.BrowserCopyPageUrl);
+                    Assert.Equal("https://menu.test/index.html", await copiedUrl.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+
+                    await core.ExecuteScriptAsync(
+                        "const r = document.createRange(); r.selectNodeContents(document.getElementById('t')); const s = getSelection(); s.removeAllRanges(); s.addRange(r);");
+                    var navigatedUrl = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    void OnNavigationStarting(object? s, CoreWebView2NavigationStartingEventArgs e)
+                    {
+                        e.Cancel = true;
+                        navigatedUrl.TrySetResult(e.Uri);
+                    }
+                    core.NavigationStarting += OnNavigationStarting;
+                    try
+                    {
+                        var selectionItems = await CaptureMenuAsync(40, 40, "Search with Google");
+                        Assert.DoesNotContain(selectionItems, item => item.Name == "moreTools");
+                        var searchIndex = Array.FindIndex(selectionItems, item => item.Label == "Search with Google");
+                        var printIndex = Array.FindIndex(selectionItems, item => item.Name == "print");
+                        Assert.True(searchIndex >= 0);
+                        Assert.Equal(printIndex - 1, searchIndex);
+                        Assert.Equal(TestUiStrings.English.BrowserCopyPageUrl, selectionItems[^1].Label);
+                        Assert.Equal(
+                            "https://www.google.com/search?q=Hello%20CircleFlow",
+                            await navigatedUrl.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+                    }
+                    finally { core.NavigationStarting -= OnNavigationStarting; }
+                    completion.SetResult();
+                }
+                catch (Exception ex) { completion.SetException(ex); }
+            }));
+            await completion.Task.WaitAsync(TimeSpan.FromSeconds(30));
         }
     }
 
@@ -331,7 +442,11 @@ public sealed class SearchBrowserHostLifecycleLiveTests
     private static SearchProviderDescriptor Descriptor() => new("test", "Test");
 
     private static (SearchBrowserHost Host, StaDispatcher Dispatcher, List<SearchBrowserWindowView> Views)
-        CreateHost(Func<bool>? failFactory = null, bool closeDuringEntrance = false)
+        CreateHost(
+            Func<bool>? failFactory = null,
+            bool closeDuringEntrance = false,
+            ClipboardCopyService? clipboardCopy = null,
+            Func<string?, SearchBrowserHost.BrowserSelectionSearch?>? createSelectionSearch = null)
     {
         var paths = new AppPaths(Path.Combine(
             TestOutputPaths.TempDirectory, "CircleFlow.HostLifecycle", Guid.NewGuid().ToString("N")));
@@ -361,7 +476,10 @@ public sealed class SearchBrowserHostLifecycleLiveTests
                         view.Window.Dispatcher.BeginInvoke(() => view.Window.Close());
                 views.Add(view);
                 return view;
-            });
+            },
+            strings: TestUiStrings.English,
+            clipboardCopy: clipboardCopy,
+            createSelectionSearch: createSelectionSearch);
         return (host, dispatcher, views);
     }
 
