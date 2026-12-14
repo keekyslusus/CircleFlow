@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using CircleToSearch.Capture;
 using CircleToSearch.Capture.OverlayInteractions;
 using CircleToSearch.Interop;
@@ -154,6 +155,12 @@ public static class CompositionRoot
                 var notifications = new NotificationPresenter(application.Dispatcher, strings, paths.TrayIconPath,
                     SystemTheme.IsLight, log);
                 lifetime.AddCleanup("close-notifications", () => { notifications.Dispose(); return Task.CompletedTask; });
+                var uiThreadMonitor = new UiThreadResponsivenessMonitor(
+                    probe => application.Dispatcher.BeginInvoke(DispatcherPriority.Normal, probe),
+                    TimeProvider.System,
+                    log);
+                lifetime.AddCleanup("stop-ui-thread-monitor", () => { uiThreadMonitor.Dispose(); return Task.CompletedTask; });
+                uiThreadMonitor.Start();
                 var notifier = new PluginNotifier(notifications.ShowMessage, notifications.ShowMessageWithButton,
                     notifications.ShowError, log);
                 var urlOpening = new UrlOpeningService(OpenResultsUrl, notifier, strings, log);

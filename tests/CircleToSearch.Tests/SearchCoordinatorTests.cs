@@ -1,6 +1,7 @@
 using CircleToSearch.Search;
 using CircleToSearch.Settings;
 using CircleToSearch.Ui;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace CircleToSearch.Tests;
@@ -11,13 +12,50 @@ public sealed class SearchCoordinatorTests
     public async Task Capture_waits_for_asynchronous_shell_hiding()
     {
         var hidden = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var harness = new Harness(hideOwnWindows: () => hidden.Task);
+        var harness = new Harness(hideOwnWindows: () => hidden.Task, time: new FakeTimeProvider());
         var session = harness.Coordinator.OpenAsync();
         Assert.Equal(0, harness.Workflow.Calls);
         Assert.False(session.IsCompleted);
         hidden.SetResult();
         await session.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(1, harness.Workflow.Calls);
+    }
+
+    [Fact]
+    public async Task Capture_proceeds_when_shell_hiding_outlasts_its_timeout()
+    {
+        var hidden = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var time = new FakeTimeProvider();
+        var harness = new Harness(hideOwnWindows: () => hidden.Task, time: time);
+
+        var session = harness.Coordinator.OpenAsync();
+        Assert.Equal(0, harness.Workflow.Calls);
+        time.Advance(SearchCoordinator.HideOwnWindowsTimeout);
+        await session.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(1, harness.Workflow.Calls);
+        Assert.Contains("[WARN] SearchCoordinator hiding application windows did not finish within 500 ms", harness.Log());
+
+        time.Advance(TimeSpan.FromSeconds(2));
+        hidden.SetResult();
+        Assert.True(SpinWait.SpinUntil(
+            () => harness.Log().Contains("hiding application windows finished after 2500 ms"),
+            TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task Hotkey_cancels_a_session_still_waiting_for_shell_hiding()
+    {
+        var hidden = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var harness = new Harness(hideOwnWindows: () => hidden.Task, time: new FakeTimeProvider());
+
+        var session = harness.Coordinator.StartFromHotkeyAsync();
+        await harness.Coordinator.StartFromHotkeyAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await session.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(0, harness.Workflow.Calls);
+        Assert.Equal(SearchState.Idle, harness.Coordinator.State);
+        Assert.Contains("session canceled before capture", harness.Log());
     }
 
     [Theory]
@@ -228,16 +266,20 @@ public sealed class SearchCoordinatorTests
 
     private sealed class Harness
     {
+        private readonly string _logDirectory;
+
         public Harness(
             Action? hideMainWindow = null,
             int hideDelayMilliseconds = 0,
-            Func<Task>? hideOwnWindows = null)
+            Func<Task>? hideOwnWindows = null,
+            TimeProvider? time = null)
         {
             var logDirectory = Path.Combine(
                 TestOutputPaths.TempDirectory,
                 "CircleToSearch.Tests",
                 Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(logDirectory);
+            _logDirectory = logDirectory;
             var settings = new AppSettings { HideDelayMilliseconds = hideDelayMilliseconds };
             Workflow = new FakeWorkflow();
             Notifier = new FakeNotifier();
@@ -247,13 +289,24 @@ public sealed class SearchCoordinatorTests
                 () => new SearchSessionOptions(HideDelayMilliseconds: settings.HideDelayMilliseconds),
                 Notifier,
                 TestUiStrings.English,
-                new PluginLog(logDirectory));
+                new PluginLog(logDirectory),
+                time);
         }
 
         public SearchCoordinator Coordinator { get; }
         public FakeWorkflow Workflow { get; }
         public FakeNotifier Notifier { get; }
         public int Hidden { get; private set; }
+
+        public string Log()
+        {
+            var path = Path.Combine(_logDirectory, "plugin.log");
+            if (!File.Exists(path)) return "";
+            // PluginLog drops a line it cannot open for appending, so polling must leave writers room.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
     }
 
     private sealed class FakeWorkflow : ISearchSessionWorkflow

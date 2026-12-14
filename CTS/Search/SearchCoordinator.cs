@@ -6,12 +6,15 @@ public enum SearchState { Idle, Cancelable, Uploading }
 
 public sealed class SearchCoordinator
 {
+    internal static readonly TimeSpan HideOwnWindowsTimeout = TimeSpan.FromMilliseconds(500);
+
     private readonly ISearchSessionWorkflow _workflow;
     private readonly Func<Task> _hideOwnWindows;
     private readonly Func<SearchSessionOptions> _sessionOptions;
     private readonly IPluginNotifier _notifier;
     private readonly UiStrings _strings;
     private readonly PluginLog _log;
+    private readonly TimeProvider _time;
     private readonly object _lifecycleGate = new();
     private int _state;
     private SessionCancellation? _cancellation;
@@ -27,7 +30,8 @@ public sealed class SearchCoordinator
         Func<SearchSessionOptions> sessionOptions,
         IPluginNotifier notifier,
         UiStrings strings,
-        PluginLog log)
+        PluginLog log,
+        TimeProvider? time = null)
     {
         _workflow = workflow;
         _hideOwnWindows = hideOwnWindows;
@@ -35,6 +39,7 @@ public sealed class SearchCoordinator
         _notifier = notifier;
         _strings = strings;
         _log = log;
+        _time = time ?? TimeProvider.System;
     }
 
     public SearchState State => (SearchState)Volatile.Read(ref _state);
@@ -164,13 +169,14 @@ public sealed class SearchCoordinator
         try
         {
             _log.Info(nameof(SearchCoordinator), $"selection started via {trigger}");
-            await SafeHideOwnWindowsAsync().ConfigureAwait(false);
+            await HideOwnWindowsAsync(cancellation.Token).ConfigureAwait(false);
             try
             {
                 await Task.Delay(options.HideDelayMilliseconds, cancellation.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
+                _log.Info(nameof(SearchCoordinator), "session canceled before capture");
                 return;
             }
 
@@ -246,13 +252,46 @@ public sealed class SearchCoordinator
         return Task.CompletedTask;
     }
 
-    private async Task SafeHideOwnWindowsAsync()
+    // Hiding runs on the main UI thread; when that thread is busy, waiting for it would leave the hotkey
+    // canceling a session that never shows an overlay.
+    private async Task HideOwnWindowsAsync(CancellationToken cancellationToken)
     {
-        try { await _hideOwnWindows().ConfigureAwait(false); }
+        var started = _time.GetTimestamp();
+        Task? hiding = null;
+        try
+        {
+            hiding = _hideOwnWindows();
+            await hiding.WaitAsync(HideOwnWindowsTimeout, _time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException) when (hiding is not null)
+        {
+            _log.Warn(nameof(SearchCoordinator),
+                $"hiding application windows did not finish within {HideOwnWindowsTimeout.TotalMilliseconds:0} ms; " +
+                "capturing without waiting");
+            _ = LogLateHidingAsync(hiding, started, reportDuration: true);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The capture delay that follows sees the same cancellation and reports it.
+            if (hiding is not null) _ = LogLateHidingAsync(hiding, started, reportDuration: false);
+        }
         catch (Exception exception)
         {
             _log.Warn(nameof(SearchCoordinator), $"hiding application windows failed: {exception.Message}");
         }
+    }
+
+    private async Task LogLateHidingAsync(Task hiding, long started, bool reportDuration)
+    {
+        try { await hiding.ConfigureAwait(false); }
+        catch (Exception exception)
+        {
+            _log.Warn(nameof(SearchCoordinator), $"hiding application windows failed: {exception.Message}");
+            return;
+        }
+        if (!reportDuration) return;
+        _log.Warn(nameof(SearchCoordinator),
+            $"hiding application windows finished after {_time.GetElapsedTime(started).TotalMilliseconds:0} ms");
     }
 
     private void SurfaceFailure(string logMessage, string userMessage, Exception exception)
