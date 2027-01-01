@@ -6,16 +6,19 @@ namespace CircleToSearch.Capture;
 
 public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable, IAsyncDisposable
 {
-    private static readonly TimeSpan ReclaimDelay = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan ReclaimDelay = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan DispatcherIdleTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(2);
 
     private readonly PluginLog _log;
     private readonly IPointerMonitorCapture _capture;
     private readonly IOverlayWindowFactory _windowFactory;
-    private readonly IStaDispatcher _dispatcher;
+    private readonly Func<IStaDispatcher> _createDispatcher;
+    private readonly TimeProvider _time;
     private readonly object _gate = new();
     private readonly List<TaskCompletionSource<IOverlaySession?>> _pendingOpens = [];
     private readonly List<ActiveOverlay> _activeSessions = [];
+    private IStaDispatcher? _dispatcher;
     private Dispatcher? _uiDispatcher;
     private IntPtr _previousDpiContext;
     private int _runningSessions;
@@ -27,12 +30,14 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
         PluginLog log,
         IPointerMonitorCapture capture,
         IOverlayWindowFactory windowFactory,
-        IStaDispatcher dispatcher)
+        Func<IStaDispatcher> createDispatcher,
+        TimeProvider? time = null)
     {
         _log = log;
         _capture = capture;
         _windowFactory = windowFactory;
-        _dispatcher = dispatcher;
+        _createDispatcher = createDispatcher;
+        _time = time ?? TimeProvider.System;
     }
 
     public Task<IOverlaySession?> OpenAsync(OverlayLaunchOptions options, CancellationToken cancellationToken)
@@ -41,14 +46,16 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
             return Task.FromResult<IOverlaySession?>(null);
 
         var ready = new TaskCompletionSource<IOverlaySession?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        IStaDispatcher dispatcher;
         lock (_gate)
         {
             if (Volatile.Read(ref _disposed) != 0)
                 return Task.FromResult<IOverlaySession?>(null);
+            dispatcher = _dispatcher ??= _createDispatcher();
             _pendingOpens.Add(ready);
         }
 
-        if (!_dispatcher.TryPost(() => OpenOnDispatcher(options, cancellationToken, ready)))
+        if (!dispatcher.TryPost(() => OpenOnDispatcher(options, cancellationToken, ready)))
             CompletePendingOpen(ready, null);
 
         return ready.Task;
@@ -75,7 +82,9 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
 
     private async Task StopCoreAsync()
     {
-        await _dispatcher.StopAsync().ConfigureAwait(false);
+        IStaDispatcher? dispatcher;
+        lock (_gate) dispatcher = _dispatcher;
+        if (dispatcher is not null) await dispatcher.StopAsync().ConfigureAwait(false);
         List<TaskCompletionSource<IOverlaySession?>> pending;
         lock (_gate)
         {
@@ -196,7 +205,11 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
         var active = _activeSessions.ToArray();
         foreach (var item in active)
             CompleteActive(item, failure: null, closeWindow: false);
+        DetachDispatcher();
+    }
 
+    private void DetachDispatcher()
+    {
         if (_uiDispatcher is { } dispatcher)
         {
             dispatcher.UnhandledException -= OnDispatcherUnhandledException;
@@ -265,19 +278,55 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
         ready.TrySetException(exception);
     }
 
-    // The closed overlay's screen-sized native bitmaps and render resources are freed only by finalizers,
-    // and the small managed heap rarely triggers a full collection on its own.
     private async Task ReclaimClosedOverlayMemoryAsync(int generation)
     {
         // A blocking collection would stutter an overlay reopened right away; that session reclaims when it closes.
-        await Task.Delay(ReclaimDelay).ConfigureAwait(false);
-        if (Volatile.Read(ref _reclaimGeneration) != generation ||
-            Volatile.Read(ref _runningSessions) != 0 ||
-            Volatile.Read(ref _disposed) != 0)
-            return;
+        await Task.Delay(ReclaimDelay, _time).ConfigureAwait(false);
+        if (!IsIdleSince(generation)) return;
+        // The closed overlay's screen-sized native bitmaps and render resources are freed only by finalizers,
+        // and the small managed heap rarely triggers a full collection on its own.
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
+
+        await Task.Delay(DispatcherIdleTimeout - ReclaimDelay, _time).ConfigureAwait(false);
+        IStaDispatcher? dispatcher;
+        lock (_gate) dispatcher = _dispatcher;
+        dispatcher?.TryPost(() => RetireIdleDispatcher(generation));
+    }
+
+    private bool IsIdleSince(int generation)
+    {
+        lock (_gate)
+            return Volatile.Read(ref _reclaimGeneration) == generation &&
+                Volatile.Read(ref _runningSessions) == 0 &&
+                Volatile.Read(ref _disposed) == 0 &&
+                _pendingOpens.Count == 0;
+    }
+
+    // WPF holds the graphics device and the driver's buffers, over 100 MB, until the thread that rendered exits.
+    // Runs on that thread, so its state is detached before the next open can start a new one.
+    private void RetireIdleDispatcher(int generation)
+    {
+        IStaDispatcher retired;
+        lock (_gate)
+        {
+            if (!IsIdleSince(generation) || _dispatcher is null) return;
+            retired = _dispatcher;
+            _dispatcher = null;
+            DetachDispatcher();
+        }
+        _ = ReleaseRetiredDispatcherAsync(retired, generation);
+    }
+
+    private async Task ReleaseRetiredDispatcherAsync(IStaDispatcher retired, int generation)
+    {
+        await retired.StopAsync().ConfigureAwait(false);
+        if (!IsIdleSince(generation)) return;
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        // Aggressive also returns the heap's spare committed memory to Windows.
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }
 
     private sealed class ActiveOverlay(

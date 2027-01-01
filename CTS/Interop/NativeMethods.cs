@@ -71,6 +71,7 @@ internal static class NativeMethods
     public const uint WM_INPUTLANGCHANGE = 0x0051;
 
     public const int GwlExStyle = -20;
+    public const int WsPopup = unchecked((int)0x80000000);
     public const int WsExTransparent = 0x20;
 
     public static readonly IntPtr HWND_MESSAGE = new(-3);

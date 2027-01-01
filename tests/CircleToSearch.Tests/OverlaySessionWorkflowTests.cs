@@ -1366,6 +1366,7 @@ public sealed class OverlaySessionWorkflowTests
 
         public SearchCoordinator CreateCoordinator() => new(
             Workflow,
+            () => new TestOverlayWarmup(),
             () => Task.CompletedTask,
             GetSessionOptions,
             Notifier,

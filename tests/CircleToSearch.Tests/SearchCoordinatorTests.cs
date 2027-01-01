@@ -21,6 +21,25 @@ public sealed class SearchCoordinatorTests
         Assert.Equal(1, harness.Workflow.Calls);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Graphics_warm_up_lasts_until_the_session_ends(bool canceledBeforeCapture)
+    {
+        var hidden = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var harness = new Harness(hideOwnWindows: () => hidden.Task, time: new FakeTimeProvider());
+        var session = harness.Coordinator.OpenAsync();
+        Assert.Equal(1, harness.WarmupsStarted);
+        Assert.Equal(0, harness.Warmup.DisposeCalls);
+        int? disposedAtCapture = null;
+        harness.Workflow.Started = () => disposedAtCapture = harness.Warmup.DisposeCalls;
+        if (canceledBeforeCapture) _ = harness.Coordinator.CancelActiveSession();
+        else hidden.SetResult();
+        await session.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(canceledBeforeCapture ? null : 0, disposedAtCapture);
+        Assert.Equal(1, harness.Warmup.DisposeCalls);
+    }
+
     [Fact]
     public async Task Capture_proceeds_when_shell_hiding_outlasts_its_timeout()
     {
@@ -285,6 +304,7 @@ public sealed class SearchCoordinatorTests
             Notifier = new FakeNotifier();
             Coordinator = new SearchCoordinator(
                 Workflow,
+                () => { WarmupsStarted++; return Warmup; },
                 hideOwnWindows ?? (() => { if (hideMainWindow is null) Hidden++; else hideMainWindow(); return Task.CompletedTask; }),
                 () => new SearchSessionOptions(HideDelayMilliseconds: settings.HideDelayMilliseconds),
                 Notifier,
@@ -295,6 +315,8 @@ public sealed class SearchCoordinatorTests
 
         public SearchCoordinator Coordinator { get; }
         public FakeWorkflow Workflow { get; }
+        public TestOverlayWarmup Warmup { get; } = new();
+        public int WarmupsStarted { get; private set; }
         public FakeNotifier Notifier { get; }
         public int Hidden { get; private set; }
 
@@ -312,6 +334,7 @@ public sealed class SearchCoordinatorTests
     private sealed class FakeWorkflow : ISearchSessionWorkflow
     {
         public int Calls { get; private set; }
+        public Action? Started { get; set; }
         public bool BlockUntilCanceled { get; set; }
         public bool CancellationObserved { get; private set; }
         public bool StartUploadBeforeBlocking { get; set; }
@@ -323,6 +346,7 @@ public sealed class SearchCoordinatorTests
         public async Task RunAsync(SearchSessionOptions options, Action onUploadStarted, CancellationToken cancellationToken)
         {
             Calls++;
+            Started?.Invoke();
             if (Exception is not null) throw Exception;
             if (StartUploadBeforeBlocking) onUploadStarted();
             if (BlockUntilCanceled)

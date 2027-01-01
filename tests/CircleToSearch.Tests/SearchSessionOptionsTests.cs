@@ -27,7 +27,7 @@ public sealed class SearchSessionOptionsTests
         var workflow = new RecordingWorkflow();
         var directory = Path.Combine(TestOutputPaths.TempDirectory, "session-options-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
-        var coordinator = new SearchCoordinator(workflow,
+        var coordinator = new SearchCoordinator(workflow, () => new TestOverlayWarmup(),
             () => { inputTag = "ja-JP"; service.Apply(new SettingsEdits
             {
                 HideDelayMilliseconds = 1, PaddingPx = 22, LassoMinDiagonalPx = 24, MaxLongSidePx = 2700,

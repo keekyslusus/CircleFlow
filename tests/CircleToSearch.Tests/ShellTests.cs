@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using CircleToSearch.Interop;
 using CircleToSearch.Shell;
@@ -170,6 +171,24 @@ public sealed class ShellTests
             tray.Menu.Items.Cast<MenuItem>().Select(item => (string)item.Header));
         tray.CloseMenu();
         Pump();
+    });
+
+    [Fact]
+    public void Tray_windows_render_in_software_on_every_menu_open() => OnSta(() =>
+    {
+        using var tray = new TrayIcon(new AppPaths(AppContext.BaseDirectory).TrayIconPath, TestUiStrings.English,
+            Dispatcher.CurrentDispatcher, CreateLog(), () => Task.CompletedTask, () => null,
+            () => Task.CompletedTask, () => Task.CompletedTask, () => Task.CompletedTask);
+        Assert.Equal(RenderMode.SoftwareOnly, HwndSource.FromHwnd(tray.WindowHandle)!.CompositionTarget!.RenderMode);
+        for (var open = 0; open < 2; open++)
+        {
+            SendTrayEvent(tray, 0x7B);
+            Pump();
+            var popup = Assert.IsType<HwndSource>(PresentationSource.FromVisual(tray.Menu));
+            Assert.Equal(RenderMode.SoftwareOnly, popup.CompositionTarget!.RenderMode);
+            tray.CloseMenu();
+            Pump();
+        }
     });
 
     [Fact]

@@ -1,7 +1,6 @@
 using System.IO;
 using System.Net.Http;
 using System.Text.Json;
-using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using CircleToSearch.Interop;
@@ -16,7 +15,7 @@ internal sealed class GoogleImageTranslationSigner(
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromSeconds(60);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
-    private Window? _window;
+    private HwndSource? _window;
     private CoreWebView2? _browser;
     private CoreWebView2Controller? _controller;
     private GoogleImageChallenge? _challenge;
@@ -89,10 +88,14 @@ internal sealed class GoogleImageTranslationSigner(
     {
         if (_browser is not null && _challenge is not null && DateTime.UtcNow - _initialized <= SessionLifetime) return true;
         Reset();
-        _window = new Window { Width = 64, Height = 64,
-            ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None };
         // WPF opacity does not hide WebView2's native child window. Never show the host HWND.
-        var handle = new WindowInteropHelper(_window).EnsureHandle();
+        _window = new HwndSource(new HwndSourceParameters("CircleToSearch image translation")
+        {
+            WindowStyle = NativeMethods.WsPopup, Width = 64, Height = 64,
+        });
+        // Hardware rendering would keep WPF's graphics device alive on this thread for the whole app lifetime;
+        // a Window creates the device before its render mode can be changed.
+        _window.CompositionTarget!.RenderMode = RenderMode.SoftwareOnly;
         var environment = await createEnvironment().WaitAsync(cancellation);
         void TrackProcesses()
         {
@@ -102,7 +105,7 @@ internal sealed class GoogleImageTranslationSigner(
         EventHandler<object> processChanged = (_, _) => TrackProcesses();
         environment.ProcessInfosChanged += processChanged;
         _stopTracking = () => environment.ProcessInfosChanged -= processChanged;
-        _controller = await environment.CreateCoreWebView2ControllerAsync(handle);
+        _controller = await environment.CreateCoreWebView2ControllerAsync(_window.Handle);
         _controller.IsVisible = false;
         _controller.Bounds = new System.Drawing.Rectangle(0, 0, 64, 64);
         TrackProcesses();
@@ -177,7 +180,7 @@ internal sealed class GoogleImageTranslationSigner(
         _controller?.Close();
         _controller = null;
         _browser = null;
-        _window?.Close();
+        _window?.Dispose();
         _window = null;
         if (hadController) profiler?.Mark("webview_closed");
     }

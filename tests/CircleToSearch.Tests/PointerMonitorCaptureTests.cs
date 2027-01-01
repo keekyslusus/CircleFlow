@@ -19,7 +19,7 @@ public sealed class PointerMonitorCaptureTests
             new PluginLog(directory),
             new StubCapture(() => null),
             WindowFactory(),
-            new StaDispatcher("test overlay capture fail"));
+            () => new StaDispatcher("test overlay capture fail"));
 
         var session = await factory.OpenAsync(LaunchOptions(), CancellationToken.None)
             .WaitAsync(TimeSpan.FromSeconds(5));
@@ -46,7 +46,7 @@ public sealed class PointerMonitorCaptureTests
                     frame);
             }),
             WindowFactory(),
-            new StaDispatcher("test overlay canceled capture"));
+            () => new StaDispatcher("test overlay canceled capture"));
 
         var session = await factory.OpenAsync(LaunchOptions(), cancellation.Token)
             .WaitAsync(TimeSpan.FromSeconds(5));

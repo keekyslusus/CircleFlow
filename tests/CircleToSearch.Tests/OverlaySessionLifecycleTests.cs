@@ -8,6 +8,7 @@ using CircleToSearch.Capture;
 using CircleToSearch.Capture.OverlayInteractions;
 using CircleToSearch.Interop;
 using CircleToSearch.Search;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace CircleToSearch.Tests;
@@ -65,7 +66,7 @@ public sealed class OverlaySessionLifecycleTests
                 new System.Drawing.Point(320, 200),
                 frame)),
             windowFactory,
-            new StaDispatcher("test overlay crash hold"));
+            () => new StaDispatcher("test overlay crash hold"));
         var opened = await sessionFactory.OpenAsync(
                 new OverlayLaunchOptions(
                     new OverlayOptions(8, 12),
@@ -137,7 +138,7 @@ public sealed class OverlaySessionLifecycleTests
                 new System.Drawing.Point(320, 200),
                 new Bitmap(640, 400))),
             windowFactory,
-            new StaDispatcher("test overlay reuse"));
+            () => new StaDispatcher("test overlay reuse"));
 
         var threadIds = new HashSet<int>();
         var dispatchers = new HashSet<Dispatcher>();
@@ -168,6 +169,75 @@ public sealed class OverlaySessionLifecycleTests
     }
 
     [Fact]
+    public async Task Idle_dispatcher_exits_and_the_next_session_opens_on_a_new_one()
+    {
+        var directory = TestOutputPaths.NewTempDirectory(
+            nameof(Idle_dispatcher_exits_and_the_next_session_opens_on_a_new_one));
+        var monitor = new Rectangle(0, 0, 640, 400);
+        var windowFactory = new TrackingWindowFactory();
+        var time = new TimerCountingTimeProvider();
+        var posts = 0;
+        await using var sessionFactory = new OverlaySessionFactory(
+            new PluginLog(directory),
+            new FactoryCapture(() => new PointerMonitorCaptureResult(
+                monitor,
+                monitor,
+                1,
+                new System.Drawing.Point(320, 200),
+                new Bitmap(640, 400))),
+            windowFactory,
+            () => new PostCountingDispatcher(new StaDispatcher("test overlay idle"), () => Interlocked.Increment(ref posts)),
+            time);
+
+        var idleTimeAfterReclaim = OverlaySessionFactory.DispatcherIdleTimeout - OverlaySessionFactory.ReclaimDelay;
+        async Task ReachIdleWaitAsync(int closedSessions)
+        {
+            await WaitUntilAsync(() => Task.FromResult(time.Timers == closedSessions * 2 - 1), TimeSpan.FromSeconds(5));
+            time.Advance(OverlaySessionFactory.ReclaimDelay);
+            await WaitUntilAsync(() => Task.FromResult(time.Timers == closedSessions * 2), TimeSpan.FromSeconds(5));
+        }
+
+        var first = await OpenAndCloseSessionAsync(sessionFactory, windowFactory);
+        await ReachIdleWaitAsync(closedSessions: 1);
+
+        var nextWindow = windowFactory.ExpectNextWindow();
+        var second = await sessionFactory.OpenAsync(LaunchOptions(), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(second);
+        await using (second)
+        {
+            Assert.Same(first.Dispatcher, (await nextWindow.WaitAsync(TimeSpan.FromSeconds(5))).Dispatcher);
+            var postsBefore = Volatile.Read(ref posts);
+            time.Advance(idleTimeAfterReclaim);
+            await WaitUntilAsync(() => Task.FromResult(Volatile.Read(ref posts) > postsBefore), TimeSpan.FromSeconds(5));
+            await first.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+            Assert.False(first.Dispatcher.HasShutdownStarted);
+            await second.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        await ReachIdleWaitAsync(closedSessions: 2);
+        // The next open arrives while the retirement is already queued ahead of it.
+        using (var dispatcherBlocked = new ManualResetEventSlim())
+        {
+            _ = first.Dispatcher.InvokeAsync(() => dispatcherBlocked.Wait(TimeSpan.FromSeconds(10)), DispatcherPriority.Send);
+            var postsBefore = Volatile.Read(ref posts);
+            time.Advance(idleTimeAfterReclaim);
+            await WaitUntilAsync(() => Task.FromResult(Volatile.Read(ref posts) > postsBefore), TimeSpan.FromSeconds(5));
+            var racing = OpenAndCloseSessionAsync(sessionFactory, windowFactory);
+            await WaitUntilAsync(() => Task.FromResult(Volatile.Read(ref posts) > postsBefore + 1), TimeSpan.FromSeconds(5));
+            dispatcherBlocked.Set();
+            Assert.Same(first.Dispatcher, (await racing).Dispatcher);
+        }
+
+        await ReachIdleWaitAsync(closedSessions: 3);
+        time.Advance(idleTimeAfterReclaim);
+        await WaitUntilAsync(() => Task.FromResult(first.Dispatcher.HasShutdownFinished), TimeSpan.FromSeconds(5));
+
+        var reopened = await OpenAndCloseSessionAsync(sessionFactory, windowFactory);
+        Assert.NotSame(first.Dispatcher, reopened.Dispatcher);
+    }
+
+    [Fact]
     public async Task Persistent_dispatcher_recovers_after_unhandled_exception_and_opens_next_session()
     {
         var directory = TestOutputPaths.NewTempDirectory(
@@ -183,7 +253,7 @@ public sealed class OverlaySessionLifecycleTests
                 new System.Drawing.Point(320, 200),
                 new Bitmap(640, 400))),
             windowFactory,
-            new StaDispatcher("test overlay recovery"));
+            () => new StaDispatcher("test overlay recovery"));
 
         var firstReady = windowFactory.ExpectNextWindow();
         var first = await sessionFactory.OpenAsync(LaunchOptions(), CancellationToken.None)
@@ -226,7 +296,7 @@ public sealed class OverlaySessionLifecycleTests
             new PluginLog(directory),
             new FactoryCapture(() => throw new InvalidOperationException("capture should not run")),
             new TrackingWindowFactory(),
-            dispatcher);
+            () => dispatcher);
 
         var pending = sessionFactory.OpenAsync(LaunchOptions(), CancellationToken.None);
         Assert.False(pending.IsCompleted);
@@ -368,7 +438,40 @@ public sealed class OverlaySessionLifecycleTests
             if (await condition()) return;
             await Task.Delay(10);
         }
-        Assert.Fail("the expected WPF input state was not reached in time");
+        Assert.Fail("the expected state was not reached in time");
+    }
+
+    private sealed class TimerCountingTimeProvider : TimeProvider
+    {
+        private readonly FakeTimeProvider _time = new();
+        private int _timers;
+
+        public int Timers => Volatile.Read(ref _timers);
+
+        public void Advance(TimeSpan delta) => _time.Advance(delta);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = _time.CreateTimer(callback, state, dueTime, period);
+            Interlocked.Increment(ref _timers);
+            return timer;
+        }
+    }
+
+    private sealed class PostCountingDispatcher(IStaDispatcher inner, Action posted) : IStaDispatcher
+    {
+        public bool TryPost(Action action)
+        {
+            var accepted = inner.TryPost(action);
+            posted();
+            return accepted;
+        }
+
+        public void Send(Action action) => inner.Send(action);
+
+        public Task StopAsync() => inner.StopAsync();
+
+        public void Dispose() => inner.Dispose();
     }
 
     private sealed class SingleCapture(PointerMonitorCaptureResult result) : IPointerMonitorCapture

@@ -471,11 +471,11 @@ public static class CompositionRoot
         var overlayControllerFactory = new OverlayControllerFactory(
             context => CreateOverlayControllers(context, overlayControllerDependencies));
         var overlayWindowFactory = new OverlayWindowFactory(overlayControllerFactory);
-        var overlayDispatcher = new StaDispatcher(OverlayThreadName);
-        rollback.Own(overlayDispatcher, overlayDispatcher.StopAsync);
-        var overlaySessionFactory = rollback.Replace(
-            overlayDispatcher,
-            new OverlaySessionFactory(log, new PointerMonitorCapture(), overlayWindowFactory, overlayDispatcher));
+        var overlaySessionFactory = rollback.Own(new OverlaySessionFactory(
+            log,
+            new PointerMonitorCapture(),
+            overlayWindowFactory,
+            () => new StaDispatcher(OverlayThreadName)));
         var imageSave = new ImageSaveService(
             action => Application.Current.Dispatcher.InvokeAsync(action).Task, strings, notifier);
         var workflow = new OverlaySessionWorkflow(
@@ -498,6 +498,7 @@ public static class CompositionRoot
             url => urlOpening.TryOpen(url.AbsoluteUri, strings.LinkOpenFailed));
         var coordinator = new SearchCoordinator(
             workflow,
+            () => new OverlayGraphicsWarmup(log),
             hideOwnWindows,
             () => SearchSessionOptions.From(settings.Snapshot, ocrLanguages, CultureInfo.CurrentUICulture,
                 KeyboardInputLanguageSource.CaptureForeground()),

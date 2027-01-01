@@ -50,12 +50,15 @@ internal sealed class TrayIcon : IDisposable
             // Explorer broadcasts TaskbarCreated to top-level windows, not HWND_MESSAGE windows.
             _source = new HwndSource(new HwndSourceParameters(strings.PluginTitle)
             {
-                WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80,
+                WindowStyle = NativeMethods.WsPopup, ExtendedWindowStyle = 0x80,
                 Width = 0, Height = 0, ParentWindow = IntPtr.Zero,
             });
+            RenderInSoftware(_source);
             _source.AddHook(WindowProc);
             _iconWindow = _source.Handle;
             Menu = TrayMenuView.Create();
+            // Every open gets a new popup window; its source arrives before the first frame.
+            PresentationSource.AddSourceChangedHandler(Menu, OnMenuSourceChanged);
             AddItem(OpenHeader, open);
             AddItem(() => strings.TraySettings, settings);
             AddItem(() => strings.TraySupport, support);
@@ -196,6 +199,17 @@ internal sealed class TrayIcon : IDisposable
     {
         _dispatcher.VerifyAccess();
         Menu.IsOpen = false;
+    }
+
+    private static void OnMenuSourceChanged(object sender, SourceChangedEventArgs args)
+    {
+        if (args.NewSource is HwndSource source) RenderInSoftware(source);
+    }
+
+    // A hardware window on the main thread keeps WPF's graphics device, over 70 MB, for the whole app lifetime.
+    private static void RenderInSoftware(HwndSource source)
+    {
+        if (source.CompositionTarget is { } target) target.RenderMode = RenderMode.SoftwareOnly;
     }
 
     private void OnMenuClosed(object? sender, RoutedEventArgs args) =>

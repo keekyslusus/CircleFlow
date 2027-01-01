@@ -9,6 +9,7 @@ public sealed class SearchCoordinator
     internal static readonly TimeSpan HideOwnWindowsTimeout = TimeSpan.FromMilliseconds(500);
 
     private readonly ISearchSessionWorkflow _workflow;
+    private readonly Func<IDisposable> _warmUpGraphics;
     private readonly Func<Task> _hideOwnWindows;
     private readonly Func<SearchSessionOptions> _sessionOptions;
     private readonly IPluginNotifier _notifier;
@@ -26,6 +27,7 @@ public sealed class SearchCoordinator
 
     internal SearchCoordinator(
         ISearchSessionWorkflow workflow,
+        Func<IDisposable> warmUpGraphics,
         Func<Task> hideOwnWindows,
         Func<SearchSessionOptions> sessionOptions,
         IPluginNotifier notifier,
@@ -34,6 +36,7 @@ public sealed class SearchCoordinator
         TimeProvider? time = null)
     {
         _workflow = workflow;
+        _warmUpGraphics = warmUpGraphics;
         _hideOwnWindows = hideOwnWindows;
         _sessionOptions = sessionOptions;
         _notifier = notifier;
@@ -169,6 +172,8 @@ public sealed class SearchCoordinator
         try
         {
             _log.Info(nameof(SearchCoordinator), $"selection started via {trigger}");
+            // Started before the hide delay so that the wait also covers creating the graphics device.
+            using var warmup = _warmUpGraphics();
             await HideOwnWindowsAsync(cancellation.Token).ConfigureAwait(false);
             try
             {
