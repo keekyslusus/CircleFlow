@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Time.Testing;
+using System.Windows.Threading;
 using CircleToSearch.Capture;
 using CircleToSearch.Interop;
 using CircleToSearch.Search;
@@ -234,6 +236,45 @@ public sealed class SearchBrowserHostLifecycleLiveTests
 
     [SkippableFact]
     [Trait("Category", "Live")]
+    public async Task Idle_browser_gets_a_new_thread_and_environment()
+    {
+        TestSwitches.Require("CTS_WEBVIEW2_LIVE");
+        var time = new FakeTimeProvider();
+        var environments = 0;
+        var (host, _, views) = CreateHost(
+            environmentCreating: () => Interlocked.Increment(ref environments), time: time);
+        await using (host)
+        {
+            var reveal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var operation = new HeldOperation();
+            var hidden = host.ShowAsync(Descriptor(),
+                PreparedVisualSearch.ForBrowserOperation(operation, null, reveal.Task), CancellationToken.None);
+            await operation.Entered.WaitAsync(TimeSpan.FromSeconds(20));
+            var first = views[0].Window.Dispatcher;
+
+            time.Advance(RenewableStaThread.IdleTimeout);
+            operation.Release();
+            reveal.SetResult();
+            Assert.Equal(SearchBrowserShowStatus.Shown, (await hidden).Status);
+
+            time.Advance(RenewableStaThread.IdleTimeout);
+            await first.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+            Assert.False(first.HasShutdownStarted);
+
+            first.Invoke(views[0].Window.Close);
+            time.Advance(RenewableStaThread.IdleTimeout);
+            Assert.True(SpinWait.SpinUntil(() => first.HasShutdownFinished, TimeSpan.FromSeconds(5)));
+
+            Assert.Equal(SearchBrowserShowStatus.Shown, (await host.ShowAsync(Descriptor(),
+                PreparedVisualSearch.ForBrowserOperation(new ImmediateOperation(), null),
+                CancellationToken.None)).Status);
+            Assert.NotSame(first, views[1].Window.Dispatcher);
+            Assert.Equal(2, environments);
+        }
+    }
+
+    [SkippableFact]
+    [Trait("Category", "Live")]
     public async Task Close_cancels_operation_and_stop_waits_for_its_ui_path()
     {
         TestSwitches.Require("CTS_WEBVIEW2_LIVE");
@@ -446,12 +487,15 @@ public sealed class SearchBrowserHostLifecycleLiveTests
             Func<bool>? failFactory = null,
             bool closeDuringEntrance = false,
             ClipboardCopyService? clipboardCopy = null,
-            Func<string?, SearchBrowserHost.BrowserSelectionSearch?>? createSelectionSearch = null)
+            Func<string?, SearchBrowserHost.BrowserSelectionSearch?>? createSelectionSearch = null,
+            Action? environmentCreating = null,
+            TimeProvider? time = null)
     {
         var paths = new AppPaths(Path.Combine(
             TestOutputPaths.TempDirectory, "CircleFlow.HostLifecycle", Guid.NewGuid().ToString("N")));
         AppDataDirectory.Initialize(paths);
         var dispatcher = new StaDispatcher(CompositionRoot.SearchBrowserThreadName);
+        var first = dispatcher;
         var views = new List<SearchBrowserWindowView>();
         var environments = new WebViewEnvironmentFactory(
             paths, TestUiStrings.English, new TestPluginNotifier());
@@ -460,8 +504,12 @@ public sealed class SearchBrowserHostLifecycleLiveTests
             new AppPaths().CosmeticFiltersPath,
             paths.SearchProfileDirectory,
             new PluginLog(paths.LogsDirectory),
-            dispatcher,
-            () => environments.CreateAsync(paths.SearchProfileDirectory, enableExtensions: true),
+            () => Interlocked.Exchange(ref first, null) ?? new StaDispatcher(CompositionRoot.SearchBrowserThreadName),
+            () =>
+            {
+                environmentCreating?.Invoke();
+                return environments.CreateAsync(paths.SearchProfileDirectory, enableExtensions: true);
+            },
             (content, anchor, lightTheme) =>
             {
                 if (failFactory?.Invoke() == true) throw new InvalidOperationException("Factory failed.");
@@ -479,7 +527,8 @@ public sealed class SearchBrowserHostLifecycleLiveTests
             },
             strings: TestUiStrings.English,
             clipboardCopy: clipboardCopy,
-            createSelectionSearch: createSelectionSearch);
+            createSelectionSearch: createSelectionSearch,
+            time: time);
         return (host, dispatcher, views);
     }
 

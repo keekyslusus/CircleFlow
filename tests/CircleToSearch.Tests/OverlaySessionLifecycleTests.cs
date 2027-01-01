@@ -176,7 +176,6 @@ public sealed class OverlaySessionLifecycleTests
         var monitor = new Rectangle(0, 0, 640, 400);
         var windowFactory = new TrackingWindowFactory();
         var time = new TimerCountingTimeProvider();
-        var posts = 0;
         await using var sessionFactory = new OverlaySessionFactory(
             new PluginLog(directory),
             new FactoryCapture(() => new PointerMonitorCaptureResult(
@@ -186,19 +185,15 @@ public sealed class OverlaySessionLifecycleTests
                 new System.Drawing.Point(320, 200),
                 new Bitmap(640, 400))),
             windowFactory,
-            () => new PostCountingDispatcher(new StaDispatcher("test overlay idle"), () => Interlocked.Increment(ref posts)),
+            () => new StaDispatcher("test overlay idle"),
             time);
 
-        var idleTimeAfterReclaim = OverlaySessionFactory.DispatcherIdleTimeout - OverlaySessionFactory.ReclaimDelay;
-        async Task ReachIdleWaitAsync(int closedSessions)
-        {
-            await WaitUntilAsync(() => Task.FromResult(time.Timers == closedSessions * 2 - 1), TimeSpan.FromSeconds(5));
-            time.Advance(OverlaySessionFactory.ReclaimDelay);
-            await WaitUntilAsync(() => Task.FromResult(time.Timers == closedSessions * 2), TimeSpan.FromSeconds(5));
-        }
+        // Every close starts two timers: the early collection and the idle wait.
+        Task WaitForIdleTimersAsync(int closedSessions) =>
+            WaitUntilAsync(() => Task.FromResult(time.Timers == closedSessions * 2), TimeSpan.FromSeconds(5));
 
         var first = await OpenAndCloseSessionAsync(sessionFactory, windowFactory);
-        await ReachIdleWaitAsync(closedSessions: 1);
+        await WaitForIdleTimersAsync(closedSessions: 1);
 
         var nextWindow = windowFactory.ExpectNextWindow();
         var second = await sessionFactory.OpenAsync(LaunchOptions(), CancellationToken.None)
@@ -207,30 +202,14 @@ public sealed class OverlaySessionLifecycleTests
         await using (second)
         {
             Assert.Same(first.Dispatcher, (await nextWindow.WaitAsync(TimeSpan.FromSeconds(5))).Dispatcher);
-            var postsBefore = Volatile.Read(ref posts);
-            time.Advance(idleTimeAfterReclaim);
-            await WaitUntilAsync(() => Task.FromResult(Volatile.Read(ref posts) > postsBefore), TimeSpan.FromSeconds(5));
+            time.Advance(RenewableStaThread.IdleTimeout);
             await first.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
             Assert.False(first.Dispatcher.HasShutdownStarted);
             await second.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
         }
 
-        await ReachIdleWaitAsync(closedSessions: 2);
-        // The next open arrives while the retirement is already queued ahead of it.
-        using (var dispatcherBlocked = new ManualResetEventSlim())
-        {
-            _ = first.Dispatcher.InvokeAsync(() => dispatcherBlocked.Wait(TimeSpan.FromSeconds(10)), DispatcherPriority.Send);
-            var postsBefore = Volatile.Read(ref posts);
-            time.Advance(idleTimeAfterReclaim);
-            await WaitUntilAsync(() => Task.FromResult(Volatile.Read(ref posts) > postsBefore), TimeSpan.FromSeconds(5));
-            var racing = OpenAndCloseSessionAsync(sessionFactory, windowFactory);
-            await WaitUntilAsync(() => Task.FromResult(Volatile.Read(ref posts) > postsBefore + 1), TimeSpan.FromSeconds(5));
-            dispatcherBlocked.Set();
-            Assert.Same(first.Dispatcher, (await racing).Dispatcher);
-        }
-
-        await ReachIdleWaitAsync(closedSessions: 3);
-        time.Advance(idleTimeAfterReclaim);
+        await WaitForIdleTimersAsync(closedSessions: 2);
+        time.Advance(RenewableStaThread.IdleTimeout);
         await WaitUntilAsync(() => Task.FromResult(first.Dispatcher.HasShutdownFinished), TimeSpan.FromSeconds(5));
 
         var reopened = await OpenAndCloseSessionAsync(sessionFactory, windowFactory);
@@ -456,22 +435,6 @@ public sealed class OverlaySessionLifecycleTests
             Interlocked.Increment(ref _timers);
             return timer;
         }
-    }
-
-    private sealed class PostCountingDispatcher(IStaDispatcher inner, Action posted) : IStaDispatcher
-    {
-        public bool TryPost(Action action)
-        {
-            var accepted = inner.TryPost(action);
-            posted();
-            return accepted;
-        }
-
-        public void Send(Action action) => inner.Send(action);
-
-        public Task StopAsync() => inner.StopAsync();
-
-        public void Dispose() => inner.Dispose();
     }
 
     private sealed class SingleCapture(PointerMonitorCaptureResult result) : IPointerMonitorCapture

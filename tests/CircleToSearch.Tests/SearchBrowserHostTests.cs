@@ -348,7 +348,7 @@ public sealed class SearchBrowserHostTests
             new AppPaths().CosmeticFiltersPath,
             Path.Combine(directory, "Profile"),
             new PluginLog(directory),
-            dispatcher,
+            () => dispatcher,
             createEnvironment ?? (() => throw new InvalidOperationException("This test must not initialize a browser.")),
             (_, _, _) =>
             {

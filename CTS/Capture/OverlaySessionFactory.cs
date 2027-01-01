@@ -7,21 +7,18 @@ namespace CircleToSearch.Capture;
 public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable, IAsyncDisposable
 {
     internal static readonly TimeSpan ReclaimDelay = TimeSpan.FromSeconds(2);
-    internal static readonly TimeSpan DispatcherIdleTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(2);
 
     private readonly PluginLog _log;
     private readonly IPointerMonitorCapture _capture;
     private readonly IOverlayWindowFactory _windowFactory;
-    private readonly Func<IStaDispatcher> _createDispatcher;
+    private readonly RenewableStaThread _thread;
     private readonly TimeProvider _time;
     private readonly object _gate = new();
     private readonly List<TaskCompletionSource<IOverlaySession?>> _pendingOpens = [];
     private readonly List<ActiveOverlay> _activeSessions = [];
-    private IStaDispatcher? _dispatcher;
     private Dispatcher? _uiDispatcher;
     private IntPtr _previousDpiContext;
-    private int _runningSessions;
     private int _reclaimGeneration;
     private int _disposed;
     private Task? _stopTask;
@@ -36,8 +33,8 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
         _log = log;
         _capture = capture;
         _windowFactory = windowFactory;
-        _createDispatcher = createDispatcher;
         _time = time ?? TimeProvider.System;
+        _thread = new RenewableStaThread(createDispatcher, OnThreadReplaced, log, time);
     }
 
     public Task<IOverlaySession?> OpenAsync(OverlayLaunchOptions options, CancellationToken cancellationToken)
@@ -46,17 +43,20 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
             return Task.FromResult<IOverlaySession?>(null);
 
         var ready = new TaskCompletionSource<IOverlaySession?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        IStaDispatcher dispatcher;
         lock (_gate)
         {
             if (Volatile.Read(ref _disposed) != 0)
                 return Task.FromResult<IOverlaySession?>(null);
-            dispatcher = _dispatcher ??= _createDispatcher();
             _pendingOpens.Add(ready);
         }
 
-        if (!dispatcher.TryPost(() => OpenOnDispatcher(options, cancellationToken, ready)))
+        var lease = _thread.TryLease();
+        if (lease is null ||
+            !lease.Dispatcher.TryPost(() => OpenOnDispatcher(options, cancellationToken, ready, lease)))
+        {
+            lease?.Dispose();
             CompletePendingOpen(ready, null);
+        }
 
         return ready.Task;
     }
@@ -82,9 +82,7 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
 
     private async Task StopCoreAsync()
     {
-        IStaDispatcher? dispatcher;
-        lock (_gate) dispatcher = _dispatcher;
-        if (dispatcher is not null) await dispatcher.StopAsync().ConfigureAwait(false);
+        await _thread.StopAsync().ConfigureAwait(false);
         List<TaskCompletionSource<IOverlaySession?>> pending;
         lock (_gate)
         {
@@ -98,10 +96,12 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
     private void OpenOnDispatcher(
         OverlayLaunchOptions options,
         CancellationToken cancellationToken,
-        TaskCompletionSource<IOverlaySession?> ready)
+        TaskCompletionSource<IOverlaySession?> ready,
+        RenewableStaThread.Lease lease)
     {
         if (Volatile.Read(ref _disposed) != 0 || cancellationToken.IsCancellationRequested)
         {
+            lease.Dispose();
             CompletePendingOpen(ready, null);
             return;
         }
@@ -144,11 +144,10 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
             probe = OverlayFramePaceProbe.StartOnCurrentThread(_log);
             registration = cancellationToken.Register(() => session.Publish(new CancelSession()));
 
-            active = new ActiveOverlay(session, window, capture.Frame, probe, registration);
+            active = new ActiveOverlay(session, window, capture.Frame, probe, registration, lease);
             active.OnClosed = (_, _) => CompleteActive(active, failure: null, closeWindow: false);
             window.Closed += active.OnClosed;
             _activeSessions.Add(active);
-            Interlocked.Increment(ref _runningSessions);
 
             window.Show();
             CompletePendingOpen(ready, session);
@@ -177,6 +176,10 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
                 session?.Complete(exception);
             }
             FailPendingOpen(ready, exception);
+        }
+        finally
+        {
+            if (active is null) lease.Dispose();
         }
     }
 
@@ -260,7 +263,7 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
             active.Frame.Dispose();
 
         active.Session.Complete(failure);
-        Interlocked.Decrement(ref _runningSessions);
+        active.Lease.Dispose();
         _log.Info(nameof(OverlaySessionFactory), "overlay session stopped");
         var generation = Interlocked.Increment(ref _reclaimGeneration);
         _ = ReclaimClosedOverlayMemoryAsync(generation);
@@ -282,47 +285,24 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
     {
         // A blocking collection would stutter an overlay reopened right away; that session reclaims when it closes.
         await Task.Delay(ReclaimDelay, _time).ConfigureAwait(false);
-        if (!IsIdleSince(generation)) return;
+        if (Volatile.Read(ref _reclaimGeneration) != generation || !_thread.IsIdle) return;
         // The closed overlay's screen-sized native bitmaps and render resources are freed only by finalizers,
         // and the small managed heap rarely triggers a full collection on its own.
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-
-        await Task.Delay(DispatcherIdleTimeout - ReclaimDelay, _time).ConfigureAwait(false);
-        IStaDispatcher? dispatcher;
-        lock (_gate) dispatcher = _dispatcher;
-        dispatcher?.TryPost(() => RetireIdleDispatcher(generation));
     }
 
-    private bool IsIdleSince(int generation)
+    private void OnThreadReplaced(Task retired)
     {
-        lock (_gate)
-            return Volatile.Read(ref _reclaimGeneration) == generation &&
-                Volatile.Read(ref _runningSessions) == 0 &&
-                Volatile.Read(ref _disposed) == 0 &&
-                _pendingOpens.Count == 0;
+        DetachDispatcher();
+        _ = ReleaseSpareMemoryAsync(retired);
     }
 
-    // WPF holds the graphics device and the driver's buffers, over 100 MB, until the thread that rendered exits.
-    // Runs on that thread, so its state is detached before the next open can start a new one.
-    private void RetireIdleDispatcher(int generation)
+    private async Task ReleaseSpareMemoryAsync(Task retired)
     {
-        IStaDispatcher retired;
-        lock (_gate)
-        {
-            if (!IsIdleSince(generation) || _dispatcher is null) return;
-            retired = _dispatcher;
-            _dispatcher = null;
-            DetachDispatcher();
-        }
-        _ = ReleaseRetiredDispatcherAsync(retired, generation);
-    }
-
-    private async Task ReleaseRetiredDispatcherAsync(IStaDispatcher retired, int generation)
-    {
-        await retired.StopAsync().ConfigureAwait(false);
-        if (!IsIdleSince(generation)) return;
+        await retired.ConfigureAwait(false);
+        if (!_thread.IsIdle) return;
         GC.Collect();
         GC.WaitForPendingFinalizers();
         // Aggressive also returns the heap's spare committed memory to Windows.
@@ -334,13 +314,15 @@ public sealed class OverlaySessionFactory : IOverlaySessionFactory, IDisposable,
         OverlayWindow window,
         GdiBitmap frame,
         OverlayFramePaceProbe probe,
-        CancellationTokenRegistration registration)
+        CancellationTokenRegistration registration,
+        RenewableStaThread.Lease lease)
     {
         public OverlaySession Session { get; } = session;
         public OverlayWindow Window { get; } = window;
         public GdiBitmap Frame { get; } = frame;
         public OverlayFramePaceProbe Probe { get; } = probe;
         public CancellationTokenRegistration Registration { get; } = registration;
+        public RenewableStaThread.Lease Lease { get; } = lease;
         public EventHandler? OnClosed { get; set; }
         public bool Completed { get; set; }
     }

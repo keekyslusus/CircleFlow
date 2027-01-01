@@ -18,7 +18,7 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
     private readonly string _filtersPath;
     private readonly string _userDataFolder;
     private readonly PluginLog _log;
-    private readonly IStaDispatcher _dispatcher;
+    private readonly RenewableStaThread _thread;
     private readonly Func<Task<CoreWebView2Environment>> _createEnvironment;
     private readonly Func<FrameworkElement, POINT, bool, SearchBrowserWindowView> _createWindowView;
     private readonly TimeSpan _shutdownTimeout;
@@ -44,19 +44,19 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
         string filtersPath,
         string userDataFolder,
         PluginLog log,
-        IStaDispatcher dispatcher,
+        Func<IStaDispatcher> createDispatcher,
         Func<Task<CoreWebView2Environment>> createEnvironment,
         Func<FrameworkElement, POINT, bool, SearchBrowserWindowView> createWindowView,
         TimeSpan? shutdownTimeout = null,
         UiStrings? strings = null,
         ClipboardCopyService? clipboardCopy = null,
-        Func<string?, BrowserSelectionSearch?>? createSelectionSearch = null)
+        Func<string?, BrowserSelectionSearch?>? createSelectionSearch = null,
+        TimeProvider? time = null)
     {
         _extensionArchivePath = extensionArchivePath;
         _filtersPath = filtersPath;
         _userDataFolder = userDataFolder;
         _log = log;
-        _dispatcher = dispatcher;
         _createEnvironment = createEnvironment;
         _createWindowView = createWindowView;
         _shutdownTimeout = shutdownTimeout ?? ShutdownTimeout;
@@ -65,6 +65,8 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
         _createSelectionSearch = createSelectionSearch;
         if (_shutdownTimeout < TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(shutdownTimeout));
+        // An environment works only on the thread that created it.
+        _thread = new RenewableStaThread(createDispatcher, _ => _environment = null, log, time);
     }
 
     public async Task<SearchBrowserShowResult> ShowAsync(
@@ -121,7 +123,8 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
                 _activeOperation = operation;
             }
             NativeMethods.GetCursorPos(out var anchor);
-            if (!_dispatcher.TryPost(() =>
+            using var lease = _thread.TryLease();
+            if (lease is null || !lease.Dispatcher.TryPost(() =>
                 {
                     if (operation.TryStart())
                         _ = ShowOnUiThreadAsync(descriptor, preparedSearch, cancel, operation, anchor);
@@ -353,6 +356,7 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
             throw;
         }
 
+        var lease = _thread.TryLease();
         var cleaned = false;
         CoreWebView2? browserCore = null;
         void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs args)
@@ -403,6 +407,7 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
                     _windowLifetime = null;
                     _cleanupView = null;
                 }
+                lease?.Dispose();
             }
         }
         void OnClosed(object? sender, EventArgs args) => Cleanup();
@@ -730,12 +735,13 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
 
     private async Task StopCoreAsync(SearchBrowserUiOperation? activeOperation)
     {
+        using var lease = _thread.TryLease();
         var uiCleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (_view is null && _webView is null)
         {
             uiCleanup.TrySetResult();
         }
-        else if (!_dispatcher.TryPost(() =>
+        else if (lease is null || !lease.Dispatcher.TryPost(() =>
             {
                 try
                 {
@@ -759,6 +765,6 @@ public sealed class SearchBrowserHost : ISearchBrowserHost, IDisposable, IAsyncD
 
         await uiCleanup.Task.ConfigureAwait(false);
         if (activeOperation is not null) await activeOperation.UiFinished.ConfigureAwait(false);
-        await _dispatcher.StopAsync().ConfigureAwait(false);
+        await _thread.StopAsync().ConfigureAwait(false);
     }
 }

@@ -27,7 +27,7 @@ public sealed class GoogleLensLiveSearchTests
             new AppPaths().CosmeticFiltersPath,
             paths.SearchProfileDirectory,
             log,
-            new StaDispatcher(CompositionRoot.SearchBrowserThreadName),
+            () => new StaDispatcher(CompositionRoot.SearchBrowserThreadName),
             () => environments.CreateAsync(paths.SearchProfileDirectory, enableExtensions: true),
             (content, anchor, lightTheme) => CompositionRoot.CreateSearchBrowserWindowView(
                 TestUiStrings.English, content, anchor, lightTheme));
@@ -66,7 +66,7 @@ public sealed class GoogleLensLiveSearchTests
             new AppPaths().CosmeticFiltersPath,
             paths.SearchProfileDirectory,
             log,
-            new StaDispatcher(CompositionRoot.SearchBrowserThreadName),
+            () => new StaDispatcher(CompositionRoot.SearchBrowserThreadName),
             () => environments.CreateAsync(paths.SearchProfileDirectory, enableExtensions: true),
             (content, anchor, lightTheme) => CompositionRoot.CreateSearchBrowserWindowView(
                 TestUiStrings.English, content, anchor, lightTheme));
@@ -104,7 +104,7 @@ public sealed class GoogleLensLiveSearchTests
             new AppPaths().CosmeticFiltersPath,
             paths.SearchProfileDirectory,
             log,
-            new StaDispatcher(CompositionRoot.SearchBrowserThreadName),
+            () => new StaDispatcher(CompositionRoot.SearchBrowserThreadName),
             () => environments.CreateAsync(paths.SearchProfileDirectory, enableExtensions: true),
             (content, anchor, lightTheme) => CompositionRoot.CreateSearchBrowserWindowView(
                 TestUiStrings.English, content, anchor, lightTheme));
@@ -150,7 +150,7 @@ public sealed class GoogleLensLiveSearchTests
             new AppPaths().CosmeticFiltersPath,
             paths.SearchProfileDirectory,
             log,
-            new StaDispatcher(CompositionRoot.SearchBrowserThreadName),
+            () => new StaDispatcher(CompositionRoot.SearchBrowserThreadName),
             () => environments.CreateAsync(paths.SearchProfileDirectory, enableExtensions: true),
             (content, anchor, lightTheme) => CompositionRoot.CreateSearchBrowserWindowView(
                 TestUiStrings.English, content, anchor, lightTheme));
@@ -201,7 +201,7 @@ public sealed class GoogleLensLiveSearchTests
             new AppPaths().CosmeticFiltersPath,
             paths.SearchProfileDirectory,
             log,
-            new StaDispatcher(CompositionRoot.SearchBrowserThreadName),
+            () => new StaDispatcher(CompositionRoot.SearchBrowserThreadName),
             () => environments.CreateAsync(paths.SearchProfileDirectory, enableExtensions: true),
             (content, anchor, lightTheme) => CompositionRoot.CreateSearchBrowserWindowView(
                 TestUiStrings.English, content, anchor, lightTheme));

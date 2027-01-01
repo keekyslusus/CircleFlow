@@ -6,7 +6,7 @@ namespace CircleToSearch.Capture;
 
 // WPF creates its graphics device only for the first rendered window, which would delay the overlay's first
 // frames. A hidden window makes the render thread create it before the overlay needs it.
-// WPF keeps the device until the thread that used it exits, so the window gets a thread of its own.
+// The thread that used the device keeps it after its windows close, so the window gets a thread of its own.
 internal sealed class OverlayGraphicsWarmup : IDisposable
 {
     private const string Name = "CircleToSearch overlay warm-up";

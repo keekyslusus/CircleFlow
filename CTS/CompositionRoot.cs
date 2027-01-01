@@ -189,17 +189,23 @@ public static class CompositionRoot
                             onboardingModel, shortcutKeyPressed: () => runtime.Sounds.Play(UiSound.Key),
                             hotkeyPause: hotkeyPause.CreateSwitch()).Window;
                         UiClickSounds.Attach(window, runtime.Sounds.Play);
+                        ClosedWindowGraphics.ReleaseAfterClose(window, log);
                         return window;
                     });
                 lifetime.AddCleanup("close-onboarding", () => { onboarding.Dispose(); return Task.CompletedTask; });
                 var testBrowserEnvironments = new WebViewEnvironmentFactory(paths, strings, notifier);
                 var testBrowser = new SingleWindowController(application.Dispatcher,
-                    () => new TestBrowserWindow(strings, SystemTheme.IsLight(),
-                        () => testBrowserEnvironments.CreateAsync(paths.SearchProfileDirectory, enableExtensions: true),
-                        paths.ExtensionArchivePath, paths.CosmeticFiltersPath, paths.SearchProfileDirectory,
-                        () => urlOpening.TryOpen(paths.CosmeticFiltersPath,
-                            strings.SettingsPreviewText("open_filters_failed")),
-                        log).Window);
+                    () =>
+                    {
+                        var window = new TestBrowserWindow(strings, SystemTheme.IsLight(),
+                            () => testBrowserEnvironments.CreateAsync(paths.SearchProfileDirectory, enableExtensions: true),
+                            paths.ExtensionArchivePath, paths.CosmeticFiltersPath, paths.SearchProfileDirectory,
+                            () => urlOpening.TryOpen(paths.CosmeticFiltersPath,
+                                strings.SettingsPreviewText("open_filters_failed")),
+                            log).Window;
+                        ClosedWindowGraphics.ReleaseAfterClose(window, log);
+                        return window;
+                    });
                 lifetime.AddCleanup("close-test-browser", () => { testBrowser.Dispose(); return Task.CompletedTask; });
                 var updates = StartUpdates(lifetime, notifier, urlOpening, strings, log);
                 var settingsModel = new SettingsWindowModel(runtime.Settings, runtime.Providers, runtime.OcrLanguages,
@@ -215,6 +221,7 @@ public static class CompositionRoot
                             settingsModel, feedback => new ClipboardCopyService(Win32Clipboard.SetText, feedback, strings),
                             runtime.Images, () => runtime.Sounds.Play(UiSound.Key), hotkeyPause.CreateSwitch()).Window;
                         UiClickSounds.Attach(window, runtime.Sounds.Play);
+                        ClosedWindowGraphics.ReleaseAfterClose(window, log);
                         return window;
                     });
                 lifetime.AddCleanup("close-settings", () => { settingsWindow.Dispose(); return Task.CompletedTask; });
@@ -283,8 +290,6 @@ public static class CompositionRoot
         var settings = new SettingsService(initialSettings, settingsStore.Save, registrar.TryApply, log);
         var sounds = rollback.Own(new UiSoundPlayer(LoadSounds(paths, log), () => settings.Snapshot.UiSounds, log: log));
         var environments = new WebViewEnvironmentFactory(paths, strings, notifier);
-        var searchBrowserDispatcher = new StaDispatcher(SearchBrowserThreadName);
-        rollback.Own(searchBrowserDispatcher, searchBrowserDispatcher.StopAsync);
         var browserClipboardCopy = new ClipboardCopyService(
             Win32Clipboard.SetText,
             toast =>
@@ -294,12 +299,12 @@ public static class CompositionRoot
             },
             strings);
         var textSearchUrlBuilder = new TextSearchUrlBuilder();
-        var searchBrowserHost = rollback.Replace(searchBrowserDispatcher, new SearchBrowserHost(
+        var searchBrowserHost = rollback.Own(new SearchBrowserHost(
             paths.ExtensionArchivePath,
             paths.CosmeticFiltersPath,
             paths.SearchProfileDirectory,
             log,
-            searchBrowserDispatcher,
+            () => new StaDispatcher(SearchBrowserThreadName),
             () => environments.CreateAsync(paths.SearchProfileDirectory, enableExtensions: true),
             (content, anchor, lightTheme) => CreateSearchBrowserWindowView(
                 strings, content, anchor, lightTheme),

@@ -48,7 +48,7 @@ public sealed class YandexLiveSearchTests
             new AppPaths().CosmeticFiltersPath,
             paths.SearchProfileDirectory,
             new PluginLog(paths.LogsDirectory),
-            new StaDispatcher(CompositionRoot.SearchBrowserThreadName),
+            () => new StaDispatcher(CompositionRoot.SearchBrowserThreadName),
             () => environments.CreateAsync(paths.SearchProfileDirectory, enableExtensions: true),
             (content, anchor, lightTheme) => CompositionRoot.CreateSearchBrowserWindowView(
                 TestUiStrings.English, content, anchor, lightTheme));

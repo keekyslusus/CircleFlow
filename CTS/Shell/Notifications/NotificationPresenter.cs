@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using CircleToSearch.Interop;
 using CircleToSearch.Shell.SettingsPreview;
 using CircleToSearch.Ui;
 
@@ -86,6 +87,7 @@ internal sealed class NotificationPresenter(
         var window = (Window)Application.LoadComponent(new Uri(
             "/CircleFlow;component/CTS/Shell/Notifications/NotificationWindow.xaml", UriKind.Relative));
         SettingsWindowTheme.Apply(window, light, iconPath);
+        ClosedWindowGraphics.ReleaseAfterClose(window, log);
         window.Width = NotificationCard.CardWidth + 32;
         Place(window);
         // An error can stay open while the taskbar moves or the resolution changes.
